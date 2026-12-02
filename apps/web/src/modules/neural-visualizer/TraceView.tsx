@@ -54,14 +54,14 @@ export interface Trace {
 }
 
 const COLOR: Record<TraceLayer["id"], string> = {
-  input: "#20c8f5",
-  projection: "#6cb8ff",
-  temporal: "#8b4dff",
-  fusion: "#087fe5",
-  heads: "#00bfa6",
+  input: "var(--color-cyan)",
+  projection: "var(--color-sky)",
+  temporal: "var(--color-violet)",
+  fusion: "var(--color-primary)",
+  heads: "var(--color-teal)",
 };
-const UP = "#00bfa6";
-const DOWN = "#ff5c8a";
+const UP = "var(--color-teal)";
+const DOWN = "var(--color-danger)";
 const RISK_TONE = { alto: "danger", medio: "warning", bajo: "teal" } as const;
 
 const W = 820;
@@ -321,7 +321,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
         aria-label={group
           ? `Recorrido del grupo de ${trace.count} estudiantes: ${pct} % de riesgo promedio`
           : `Recorrido de la predicción de ${trace.student_name}: ${pct} % de riesgo`}
-        className="w-full min-w-[680px] rounded-xl bg-[radial-gradient(ellipse_at_center,rgb(0_191_166/0.08),transparent_70%)]">
+        className="w-full min-w-[680px] rounded-xl">
         {/* Conexiones reales: las ya recorridas se ven con su fuerza; las que recorre la señal ahora, tenues */}
         {trace.edges.map((e, k) => {
           const target = layerIndex.get(e.target_layer)!;
@@ -370,16 +370,16 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
                     onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && setSelected(isSel ? null : { kind: "node", key: k })}
                     opacity={outOfFocus ? 0.15 : dim ? 0.3 : 1}>
                     <title>{`${node.label} · ${fmt(node.value)}`}</title>
-                    {glow && <circle cx={x} cy={y} r={9 + 5 * node.intensity} fill={COLOR[layer.id]} fillOpacity={0.08 + 0.3 * node.intensity} />}
-                    <circle cx={x} cy={y} r={isSel ? 8.5 : 7} fill={planned || !lit ? "#06152b" : COLOR[layer.id]}
+                    {glow && <circle cx={x} cy={y} r={9 + 5 * node.intensity} fill={COLOR[layer.id]} fillOpacity={0.05 + 0.2 * node.intensity} />}
+                    <circle cx={x} cy={y} r={isSel ? 8.5 : 7} fill={planned || !lit ? "var(--color-surface)" : COLOR[layer.id]}
                       fillOpacity={planned || !lit ? 1 : 0.15 + 0.8 * node.intensity}
-                      stroke={planned ? "#4a5d7a" : COLOR[layer.id]} strokeWidth={isSel || layerSel ? 2.6 : 1.6}
+                      stroke={planned ? "var(--color-muted)" : COLOR[layer.id]} strokeWidth={isSel || layerSel ? 2.6 : 1.6}
                       strokeDasharray={planned ? "3 3" : undefined} />
                   </g>
                 );
               })}
               <text x={lx} y={branch ? firstY - 20 : H - 8} textAnchor="middle" fontSize={11}
-                fill={layerSel ? "#eaf2ff" : "#8ea3c2"} className="cursor-pointer" role="button" tabIndex={0}
+                fill={layerSel ? "var(--color-text)" : "var(--color-muted)"} className="cursor-pointer" role="button" tabIndex={0}
                 aria-label={`Capa ${layer.name}`} aria-pressed={layerSel}
                 onClick={() => setSelected(layerSel ? null : { kind: "layer", id: layer.id })}
                 onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && setSelected(layerSel ? null : { kind: "layer", id: layer.id })}>
@@ -394,8 +394,8 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
           const on = !focus || focusIndex === node.index;
           return (
             <text key={`in-${node.index}`} x={x - 14} y={y + 3.5} textAnchor="end" fontSize={10.5}
-              fill={on ? "#9fb4d4" : "#4a5d7a"} fontWeight={focus && on ? 600 : 400}>
-              {node.label} <tspan fill={on ? "#eaf2ff" : "#4a5d7a"}>{node.value?.toFixed(2)}</tspan>
+              fill="var(--color-muted)" fillOpacity={on ? 1 : 0.45} fontWeight={focus && on ? 600 : 400}>
+              {node.label} <tspan fill={on ? "var(--color-text)" : "var(--color-muted)"}>{node.value?.toFixed(2)}</tspan>
             </text>
           );
         })}
@@ -404,7 +404,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
           const reached = done && node.value !== null;
           return (
             <text key={`out-${node.index}`} x={x + 14} y={y + 3.5} fontSize={10.5}
-              fill={node.value === null ? "#6b7f9e" : "#00bfa6"} fontWeight={node.value === null ? 400 : 600}>
+              fill={node.value === null ? "var(--color-muted)" : "var(--color-teal)"} fontWeight={node.value === null ? 400 : 600}>
               {node.label}{reached && ` · ${Math.round(node.value! * 100)} %`}
             </text>
           );

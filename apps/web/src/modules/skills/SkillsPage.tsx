@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Grid3x3, Plus, Sparkles } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import { Button, cx, EmptyState, ErrorState, PageHeader, Panel, Skeleton, Tabs } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { formatDateTime } from "../../lib/format";
+import { useContrastText } from "../../lib/theme";
 import type { Offering, RosterRow } from "../courses/api";
 
 export const LEVELS = ["principiante", "elemental", "intermedio", "avanzado", "experto"];
@@ -31,8 +33,56 @@ export function LevelDots({ level, validated }: { level: number | null; validate
   );
 }
 
-export function HeatmapTable({ data, mode }: { data: Heatmap; mode: "estimated" | "validated" }) {
+const LEVEL_ABBR: Record<string, string> = { principiante: "P", elemental: "E", intermedio: "I", avanzado: "A", experto: "X" };
+export const COMPACT_SKILLS = 6;
+
+/** Celda del heatmap (D59): intensidad con color-mix sobre surface, P = 15-90 %. El texto es el de mayor contraste. */
+function heatStyle(n: number, max: number, mode: "estimated" | "validated", textOn: ReturnType<typeof useContrastText>) {
+  if (!n) return { background: "var(--color-surface-2)", color: "var(--color-text)" };
+  const p = Math.round(15 + 75 * (n / max));
+  const tone = mode === "validated" ? "teal" : "violet";
+  return { background: `color-mix(in srgb, var(--color-${tone}) ${p}%, var(--color-surface))`, color: textOn(tone, "surface", p) };
+}
+
+export function HeatmapTable({ data, mode, compact }: { data: Heatmap; mode: "estimated" | "validated"; compact?: boolean }) {
   const max = Math.max(1, ...data.rows.flatMap((r) => r[mode]));
+  const textOn = useContrastText();
+  if (compact) {
+    // Variante del Resumen (D58): sin desplazamiento horizontal, 6 competencias con más estudiantes con evidencia.
+    const total = (r: Heatmap["rows"][number]) => r[mode].reduce((a, n) => a + n, 0);
+    const rows = [...data.rows].sort((a, b) => total(b) - total(a)).slice(0, COMPACT_SKILLS);
+    const rest = data.rows.length - rows.length;
+    return (
+      <div className="min-w-0" data-testid="heatmap-compact">
+        <table className="w-full table-fixed border-separate border-spacing-1 text-sm">
+          <colgroup><col className="w-[40%]" />{data.levels.map((l) => <col key={l} />)}</colgroup>
+          <thead className="text-[11px] text-muted">
+            <tr>
+              <th className="text-left font-medium">Competencia</th>
+              {data.levels.map((l) => (
+                <th key={l} className="font-medium" title={l}><abbr title={l} className="no-underline">{LEVEL_ABBR[l] ?? l.charAt(0).toUpperCase()}</abbr></th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.skill_id}>
+                <td className="truncate pr-1 text-xs font-medium" title={`${r.name} (${r.code})`}>{r.name}</td>
+                {r[mode].map((n, i) => (
+                  <td key={i} className="h-7 rounded text-center text-xs font-semibold" style={heatStyle(n, max, mode, textOn)}
+                    title={`${r.name} · ${data.levels[i]}: ${n} estudiante(s)`}>{n || ""}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1.5 truncate text-[11px] text-muted" title="P principiante · E elemental · I intermedio · A avanzado · X experto">
+          P principiante · E elemental · I intermedio · A avanzado · X experto
+        </p>
+        {rest > 0 && <Link to="/habilidades" className="mt-1 inline-block text-xs text-cyan hover:underline">+{rest} más en Habilidades</Link>}
+      </div>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[620px] border-separate border-spacing-1 text-sm">
@@ -44,9 +94,7 @@ export function HeatmapTable({ data, mode }: { data: Heatmap; mode: "estimated" 
             <tr key={r.skill_id}>
               <td className="pr-2 text-xs"><span className="font-medium">{r.name}</span> <span className="text-muted">{r.code}</span></td>
               {r[mode].map((n, i) => (
-                <td key={i} className="h-9 rounded-md text-center text-xs font-semibold"
-                  style={{ background: n ? `rgb(${mode === "validated" ? "0 191 166" : "139 77 255"} / ${0.15 + 0.75 * (n / max)})` : "rgb(13 43 82 / 0.5)",
-                    color: n / max > 0.5 ? "#06152b" : "#eaf2ff" }}
+                <td key={i} className="h-9 rounded-md text-center text-xs font-semibold" style={heatStyle(n, max, mode, textOn)}
                   title={`${r.name} · ${data.levels[i]}: ${n} estudiante(s)`}>{n || ""}</td>
               ))}
             </tr>

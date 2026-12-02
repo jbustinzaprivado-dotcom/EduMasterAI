@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useContrastText } from "../../lib/theme";
 
 /**
  * Mapa de mosaicos (cartograma) del Perú: cada departamento es un cuadrado ubicado según su posición aproximada.
@@ -25,16 +26,15 @@ export interface RegionValue {
   completion_rate: number;
 }
 
-// Escala secuencial azul → cian según el progreso promedio (0-100 %).
+// Escala secuencial (D59): primary mezclado con surface-2 según el progreso promedio (0-100 % → 15-90 %).
+const share = (p: number) => Math.round(15 + 75 * Math.max(0, Math.min(1, p)));
 function color(p: number): string {
-  const from = [13, 43, 82];
-  const to = [32, 200, 245];
-  const t = Math.max(0, Math.min(1, p));
-  return `rgb(${from.map((f, i) => Math.round(f + (to[i]! - f) * t)).join(" ")})`;
+  return `color-mix(in srgb, var(--color-primary) ${share(p)}%, var(--color-surface-2))`;
 }
 
 export function PeruTileMap({ data }: { data: RegionValue[] }) {
   const [hover, setHover] = useState<string | null>(null);
+  const textOn = useContrastText();
   const byRegion = new Map(data.map((d) => [d.region, d]));
   const size = 34;
   const gap = 4;
@@ -49,10 +49,10 @@ export function PeruTileMap({ data }: { data: RegionValue[] }) {
           return (
             <g key={name} onMouseEnter={() => setHover(name)} onMouseLeave={() => setHover(null)}>
               <rect x={c * (size + gap)} y={r * (size + gap)} width={size} height={size} rx={6}
-                fill={d ? color(d.avg_progress) : "rgb(10 31 61)"} stroke={hover === name ? "#eaf2ff" : "rgb(32 140 245 / 0.25)"}
+                fill={d ? color(d.avg_progress) : "var(--color-surface-2)"} stroke={hover === name ? "var(--color-text)" : "var(--color-line)"}
                 strokeWidth={hover === name ? 1.5 : 1} />
               <text x={c * (size + gap) + size / 2} y={r * (size + gap) + size / 2 + 3.5} textAnchor="middle" fontSize={9}
-                fill={d ? "#06152b" : "#5d7396"} fontWeight={d ? 700 : 500}>{ABBR[name]}</text>
+                fill={d ? textOn("primary", "surface-2", share(d.avg_progress)) : "var(--color-muted)"} fontWeight={d ? 700 : 500}>{ABBR[name]}</text>
               <title>{d ? `${name}: ${d.students} estudiantes · progreso ${Math.round(d.avg_progress * 100)} %` : `${name}: sin datos o grupo < 3`}</title>
             </g>
           );

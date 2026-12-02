@@ -49,7 +49,7 @@ function KpiCard({ kpi }: { kpi: Kpi }) {
     <div className="panel flex flex-col gap-1 p-4">
       <p className="text-xs text-muted">{kpi.label}</p>
       <div className="flex items-end gap-2">
-        <p className="text-2xl font-semibold tracking-tight">
+        <p className="font-display text-2xl font-semibold">
           {formatNumber(kpi.value)}{kpi.unit === "%" && <span className="text-base text-muted"> %</span>}
         </p>
         {delta !== null && (
@@ -59,7 +59,7 @@ function KpiCard({ kpi }: { kpi: Kpi }) {
           </span>
         )}
       </div>
-      <p className="text-[10.5px] text-muted/80" title={`Fuente: ${kpi.source}`}>
+      <p className="text-[10.5px] text-muted" title={`Fuente: ${kpi.source}`}>
         {kpi.previous !== null ? `vs. ${formatNumber(kpi.previous)} periodo anterior · ` : ""}
         {kpi.source} · {formatTime(kpi.updated_at)}
       </p>
@@ -105,9 +105,9 @@ function ProgressPanel() {
         <EmptyState icon={LineChart} title="Sin actividad registrada" description="Aún no hay eventos de aprendizaje en tus cursos." />
       ) : (
         <TrendChart labels={series.data.map((p) => fmt.format(new Date(p.week_start)))} series={[
-          { key: "act", label: "Actividades completadas", unit: "act.", color: "#20c8f5", values: series.data.map((p) => p.activities_completed) },
-          { key: "stu", label: "Estudiantes activos", unit: "est.", color: "#8b4dff", values: series.data.map((p) => p.active_students) },
-          { key: "hrs", label: "Horas", unit: "h", color: "#00bfa6", values: series.data.map((p) => p.hours) },
+          { key: "act", label: "Actividades completadas", unit: "act.", color: "var(--color-cyan)", values: series.data.map((p) => p.activities_completed) },
+          { key: "stu", label: "Estudiantes activos", unit: "est.", color: "var(--color-violet)", values: series.data.map((p) => p.active_students) },
+          { key: "hrs", label: "Horas", unit: "h", color: "var(--color-teal)", values: series.data.map((p) => p.hours) },
         ]} />
       ))}
     </Panel>
@@ -124,9 +124,9 @@ function CompletionPanel() {
         <EmptyState icon={PieChart} title="Sin matrículas" description="Todavía no hay matrículas en tus cursos." />
       ) : (
         <Donut center={`${Math.round((100 * data.data.completed) / data.data.total)} %`} slices={[
-          { label: "Completado", value: data.data.completed, color: "#00bfa6" },
-          { label: "En progreso", value: data.data.in_progress, color: "#087fe5" },
-          { label: "No iniciado", value: data.data.not_started, color: "#8b4dff" },
+          { label: "Completado", value: data.data.completed, color: "var(--color-teal)" },
+          { label: "En progreso", value: data.data.in_progress, color: "var(--color-primary)" },
+          { label: "No iniciado", value: data.data.not_started, color: "var(--color-violet)" },
         ]} />
       ))}
     </Panel>
@@ -146,7 +146,7 @@ function SkillsPanel() {
     <Panel title="Dominio de habilidades" subtitle={staff ? "Estudiantes por competencia y nivel estimado" : "Tu nivel estimado y validado"}
       actions={<Link to="/habilidades" className="text-xs text-cyan hover:underline">Ver detalle</Link>}>
       {(heat.isPending && staff) || (mine.isPending && !staff) ? <Skeleton className="h-40" /> : null}
-      {staff && heat.data && (heat.data.rows.length ? <HeatmapTable data={heat.data} mode="estimated" /> :
+      {staff && heat.data && (heat.data.rows.length ? <HeatmapTable data={heat.data} mode="estimated" compact /> :
         <EmptyState icon={Grid3x3} title="Sin competencias vinculadas" description="Vincula competencias a los cursos." />)}
       {!staff && mine.data && (mine.data.length === 0 ? <EmptyState icon={Grid3x3} title="Sin evidencias aún" description="Avanza en tus cursos." /> : (
         <ul className="space-y-1.5 text-sm">
@@ -208,7 +208,7 @@ function RecommendationsPanel() {
           {recs.data?.length === 0 && <EmptyState icon={Sparkles} title="Todo al día" description="No hay sugerencias pendientes." />}
           <div className="flex flex-col gap-3">{recs.data?.slice(0, 2).map((r) => <RecommendationCard key={r.id} r={r} compact />)}</div>
         </>
-      ) : can("ml.read") || can("course.read.all") ? <MetricsTable /> : (
+      ) : can("ml.read") || can("course.read.all") ? <MetricsTable compact /> : (
         <p className="text-sm text-muted">Las sugerencias de tu grupo están en el detalle de cada curso.</p>
       )}
     </Panel>
@@ -300,7 +300,7 @@ export function DashboardPage() {
     <div className="mx-auto flex max-w-[1500px] flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Hola, {user?.full_name.split(" ")[0]}</h1>
+          <h1 className="font-display text-xl font-semibold sm:text-2xl">Hola, {user?.full_name.split(" ")[0]}</h1>
           <p className="text-sm text-muted">Resumen de {user?.organization.name}</p>
         </div>
         <Badge tone="warning">Datos de instituciones DEMO</Badge>

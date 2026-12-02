@@ -7,6 +7,7 @@ import { ROLE_LABELS, useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
 import { formatTime, relativeTime } from "../../lib/format";
 import { useLive, type LiveNotification } from "../../lib/live";
+import { ThemeToggle } from "../../lib/theme";
 import { Badge, cx } from "../ui";
 
 function Logo({ compact }: { compact?: boolean }) {
@@ -15,10 +16,10 @@ function Logo({ compact }: { compact?: boolean }) {
       <img src="/favicon.svg" alt="" className="size-8" />
       {!compact && (
         <div className="leading-tight">
-          <p className="text-[15px] font-bold tracking-tight">
-            EduMaster<span className="text-cyan">.ai</span>
+          <p className="font-display text-[17px] font-semibold">
+            EduMaster<span className="text-accent">.ai</span>
           </p>
-          <p className="text-[9px] font-medium uppercase tracking-[0.18em] text-muted">Aprende · Practica · Destaca</p>
+          <p className="whitespace-nowrap text-[9px] font-medium uppercase tracking-[0.12em] text-muted">Aprende · Practica · Destaca</p>
         </div>
       )}
     </div>
@@ -41,7 +42,7 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
         return (
           <div key={section}>
             {!collapsed && (
-              <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted/80">{section}</p>
+              <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{section}</p>
             )}
             <ul className="flex flex-col gap-0.5">
               {items.map((m) => (
@@ -53,9 +54,9 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                     title={collapsed ? m.label : undefined}
                     className={({ isActive }) =>
                       cx(
-                        "group flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] transition-colors",
+                        "group relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors",
                         isActive
-                          ? "bg-primary/15 text-cyan shadow-[inset_2px_0_0_var(--color-cyan)]"
+                          ? "bg-surface-2 font-medium text-text before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
                           : "text-muted hover:bg-surface-2/60 hover:text-text",
                         collapsed && "justify-center",
                       )
@@ -64,7 +65,7 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                     <m.icon className="size-[18px] shrink-0" aria-hidden />
                     {!collapsed && <span className="flex-1 truncate">{m.label}</span>}
                     {!collapsed && !m.ready && (
-                      <span className="rounded-full bg-violet/15 px-1.5 text-[10px] text-[#b593ff]">F{m.phase}</span>
+                      <span className="rounded-full bg-violet/15 px-1.5 text-[10px] text-violet">F{m.phase}</span>
                     )}
                   </NavLink>
                 </li>
@@ -90,7 +91,7 @@ function SideWidgets() {
         <p className="text-[10px] text-muted">{auc ? "riesgo de abandono · datos DEMO" : "sin modelo publicado"}</p>
       </div>
       <div className="panel flex items-center gap-2 p-3 text-xs">
-        <span className="size-2 rounded-full bg-teal shadow-[0_0_8px_var(--color-teal)]" />
+        <span className="size-2 rounded-full bg-teal" />
         <span><b>{online.data?.online ?? "—"}</b> en línea ahora</span>
       </div>
     </div>
@@ -128,7 +129,7 @@ function ConnectionStatus() {
   return (
     <div className="hidden items-center gap-2 text-xs text-muted md:flex" aria-live="polite"
       title={`Canal en vivo: ${status}. Comprobación del servidor cada 30 s.`}>
-      <span className={cx("size-2 rounded-full", ok && live ? "bg-teal shadow-[0_0_8px_var(--color-teal)]" : ok ? "bg-warning" : "bg-danger")} />
+      <span className={cx("size-2 rounded-full", ok && live ? "bg-teal" : ok ? "bg-warning" : "bg-danger")} />
       {!ok ? (health.isPending ? "Conectando…" : "Sin conexión") : live ? `En vivo · ${formatTime(health.data.at)}` : `Conectado · ${status}`}
     </div>
   );
@@ -243,7 +244,7 @@ function NotificationCenter() {
         className="relative rounded-lg border border-line p-2 text-muted hover:text-cyan">
         <Bell className="size-4" />
         {unread > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
+          <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-on-primary">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -317,11 +318,12 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       <GlobalScore />
       <ConnectionStatus />
       <ModuleSearch />
+      <ThemeToggle />
       <NotificationCenter />
       <Popover
         button={(toggle, open) => (
           <button onClick={toggle} aria-expanded={open} aria-label="Perfil"
-            className="flex size-9 items-center justify-center rounded-full bg-gradient-to-br from-primary to-violet text-xs font-bold">
+            className="flex size-9 items-center justify-center rounded-full bg-primary text-xs font-bold text-on-primary">
             {initials}
           </button>
         )}
@@ -351,7 +353,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-full">
       {/* Escritorio: barra lateral fija y contraíble (§5.2). */}
-      <aside className={cx("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface/60 py-4 lg:flex",
+      <aside className={cx("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface py-4 lg:flex",
         collapsed ? "w-[72px]" : "w-64")}>
         <div className="mb-3 px-3"><Logo compact={collapsed} /></div>
         <Sidebar collapsed={collapsed} />

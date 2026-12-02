@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { RegionValue } from "./PeruTileMap";
 import { WORLD } from "./worldDots";
 
@@ -49,7 +49,6 @@ const CONTINENTS: { name: string; peru?: boolean }[] = [
 ];
 
 export function WorldMap({ regions, total }: { regions: RegionValue[]; total: number }) {
-  const uid = useId().replace(/:/g, "");
   const [hover, setHover] = useState<RegionValue | null>(null);
   const [px, py] = project(-75, -9.5); // centro del Perú
   const points = regions.filter((r) => CAPITALS[r.region]);
@@ -58,26 +57,18 @@ export function WorldMap({ regions, total }: { regions: RegionValue[]; total: nu
       <div>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" className="w-full"
           aria-label={`Mapa mundial: ${total} estudiantes registrados, todos en el Perú (América del Sur)`}>
-          <defs>
-            <radialGradient id={`glow-${uid}`}>
-              <stop offset="0%" stopColor="#20c8f5" stopOpacity="0.75" />
-              <stop offset="45%" stopColor="#087fe5" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#087fe5" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <path d={LAND_PATH} fill="#3a7bd5" fillOpacity={0.5} />
+          <path d={LAND_PATH} fill="var(--color-line)" />
           {total > 0 && (
             <>
-              <circle cx={px} cy={py} r={150} fill={`url(#glow-${uid})`} />
-              <circle cx={px} cy={py} r={34} fill="none" stroke="#20c8f5" strokeWidth={3} className="world-pulse" />
+              <circle cx={px} cy={py} r={34} fill="none" stroke="var(--color-accent)" strokeWidth={3} className="world-pulse" />
             </>
           )}
           {points.map((r) => {
             const [lat, lon] = CAPITALS[r.region]!;
             const [x, y] = project(lon, lat);
             return (
-              <circle key={r.region} cx={x} cy={y} r={hover?.region === r.region ? 12 : 9} fill="#9fe8ff"
-                stroke="#06152b" strokeWidth={2} className="cursor-pointer"
+              <circle key={r.region} cx={x} cy={y} r={hover?.region === r.region ? 12 : 9} fill="var(--color-primary)"
+                stroke="var(--color-surface)" strokeWidth={2} className="cursor-pointer"
                 onMouseEnter={() => setHover(r)} onMouseLeave={() => setHover(null)}>
                 <title>{`${r.region}: ${r.students} estudiantes · ${Math.round(r.avg_progress * 100)} % de progreso`}</title>
               </circle>
@@ -90,7 +81,7 @@ export function WorldMap({ regions, total }: { regions: RegionValue[]; total: nu
           const n = c.peru ? total : 0;
           return (
             <li key={c.name} className={`rounded-md border px-2 py-1 text-[10px] leading-tight ${
-              n ? "border-cyan/50 bg-primary/10 text-text shadow-[0_0_12px_rgb(32_200_245/0.3)]" : "border-line/60 text-muted"}`}>
+              n ? "border-primary/50 bg-primary/10 text-text" : "border-line text-muted"}`}>
               <p className="truncate">{c.name}</p>
               <p className={`text-sm font-semibold ${n ? "text-cyan" : ""}`}>{n}</p>
             </li>

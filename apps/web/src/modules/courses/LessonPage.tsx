@@ -100,7 +100,7 @@ export function LessonPage() {
         {editing ? <Editor lesson={l} onDone={() => setEditing(false)} /> : (
           <>
             {l.video_url && (
-              <a href={l.video_url} target="_blank" rel="noopener noreferrer" className="mb-3 inline-flex items-center gap-2 rounded-xl border border-violet/40 bg-violet/10 px-3 py-2 text-sm text-[#b593ff] hover:border-violet">
+              <a href={l.video_url} target="_blank" rel="noopener noreferrer" className="mb-3 inline-flex items-center gap-2 rounded-xl border border-violet/40 bg-violet/10 px-3 py-2 text-sm text-violet hover:border-violet">
                 <PlayCircle className="size-4" /> Ver video de la lección <ExternalLink className="size-3" />
               </a>
             )}

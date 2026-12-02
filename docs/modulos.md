@@ -215,6 +215,12 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 
 - **Contenido.** La composición sigue la imagen de referencia del manual (D39): la red neuronal con sus entradas y salidas, 4 indicadores principales, el progreso semanal, el mapa, la finalización, las habilidades, las recomendaciones, la actividad y la hoja de ruta.
 - **Barra lateral.** Muestra la precisión real del modelo publicado y cuántas personas están conectadas.
+- **Sin desplazamiento horizontal (D58).** En el Resumen, «Dominio de habilidades» usa `HeatmapTable compact`
+  (6 competencias con más evidencias, niveles P · E · I · A · X con leyenda) y «Recomendaciones de IA» usa
+  `MetricsTable compact` (lista de los 5 tipos con más sugerencias, con barra de aceptación). Las tablas completas
+  siguen en Habilidades y Recomendaciones.
+- **Tema y estilo (D57, D59).** Claro por defecto, botón sol/luna en la barra superior y en el login. Los colores
+  salen de tokens por tema en `src/index.css` (`@theme inline` + `[data-theme]`); ningún componente escribe hex.
 
 **Código.** `dashboard/router.py`. En la web: `modules/dashboard/DashboardPage.tsx` y `components/layout/AppShell.tsx`.
 
@@ -224,6 +230,8 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 |---|---|---|
 | **Datos reales, no los de la imagen** (D39) | Copiar las cifras de la referencia | El §1 prohíbe cifras inventadas. La imagen muestra "ingresos", pero aquí no hay facturación (§4.1), así que no se muestra. |
 | **Gráficos SVG propios** (D17) | ECharts o Recharts | Pesan cientos de KB por el túnel. Los propios tienen leyenda, unidades, tooltip y estados vacío, carga y error. |
+| **Tema claro por defecto con botón** (D57) | Solo oscuro (§5.1); seguir la preferencia del sistema | El oscuro no se leía en el proyector. El sistema del equipo de la exposición no es el del aula: se elige a mano y se recuerda. |
+| **Variantes compactas en el Resumen** (D58) | Desplazamiento horizontal; quitar columnas en todas partes | Las columnas de 1/3 no caben tablas de 6 columnas; el detalle completo sigue en su página. |
 | **Calcular en cada consulta** | Tablas de agregados precalculados | Con este volumen responde en menos de 100 ms (prueba de carga). Los agregados se justifican con millones de eventos. |
 
 ---
@@ -437,7 +445,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 - La topología **viene de la API**, no está dibujada a mano.
 - Sin un modelo publicado, la red aparece en estado "Diseño". La animación es una "SIMULACIÓN DEMO" que el usuario inicia y que lleva ese rótulo (D14).
 - **Por capas (D48):** al cargar, la red se arma una capa tras otra. La simulación envía una onda que recorre una capa por vez, de la entrada a la salida, y vuelve a empezar.
-- **Liviana:** las conexiones de cada par de capas son un solo trazo y el brillo es un halo simple, sin filtros por nodo. En cada cuadro solo se redibujan los pulsos.
+- **Liviana:** las conexiones de cada par de capas son un solo trazo y el halo es un círculo al 25 % del color de la capa, sin filtros por nodo ni efecto neón (D59). En cada cuadro solo se redibujan los pulsos.
 - Respeta `prefers-reduced-motion`.
 - Al hacer clic en una capa se ve su operación, sus unidades y su dimensión tensorial.
 

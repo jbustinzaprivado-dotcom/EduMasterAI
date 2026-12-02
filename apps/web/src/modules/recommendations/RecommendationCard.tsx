@@ -88,7 +88,7 @@ export function RecommendationCard({ r, compact = false }: { r: Recommendation; 
       <div className="mt-1 flex flex-wrap items-center gap-2">
         {open && (
           // Un solo botón de acción: ir a hacerlo cuenta como aceptar la sugerencia (D55).
-          <Link to={targetHref(r)} className="inline-flex items-center gap-1 rounded-[10px] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1a8cf0]"
+          <Link to={targetHref(r)} className="btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium"
             onClick={() => r.status === "nueva" && send.mutate({ action: "aceptar" })}>
             {meta.action} <ArrowRight className="size-3.5" />
           </Link>

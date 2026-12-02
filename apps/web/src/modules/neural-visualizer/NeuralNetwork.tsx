@@ -34,12 +34,12 @@ export function useArchitecture() {
 
 // Colores por tipo de capa (§5.3).
 const ROLE_COLOR: Record<Layer["role"], string> = {
-  input: "#20c8f5",
-  projection: "#6cb8ff",
-  hidden: "#087fe5",
-  temporal: "#8b4dff",
-  fusion: "#087fe5",
-  output: "#00bfa6",
+  input: "var(--color-cyan)",
+  projection: "var(--color-sky)",
+  hidden: "var(--color-primary)",
+  temporal: "var(--color-violet)",
+  fusion: "var(--color-primary)",
+  output: "var(--color-teal)",
 };
 
 const W = 640;
@@ -106,7 +106,7 @@ function Pulses({ nodes, speed, onLayer }: { nodes: Point[][]; speed: number; on
     <g pointerEvents="none">
       {pulses.map((p, k) => (
         <circle key={k} cx={p.from[0] + (p.to[0] - p.from[0]) * Math.min(t, 1)} cy={p.from[1] + (p.to[1] - p.from[1]) * Math.min(t, 1)}
-          r={2.8} fill="#9fe8ff" />
+          r={2.8} fill="var(--color-cyan)" />
       ))}
     </g>
   );
@@ -191,7 +191,7 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
       </div>
 
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Arquitectura ${arch.model_name}`}
-        className={cx("w-full rounded-xl bg-[radial-gradient(ellipse_at_center,rgb(8_127_229/0.12),transparent_70%)]",
+        className={cx("w-full rounded-xl",
           compact ? "max-h-64" : "max-h-[380px]")}>
         {/* Conexiones de cada par de capas: aparecen cuando aparece la capa de destino */}
         {links.map((d, i) => i + 1 < revealed && (
@@ -200,11 +200,11 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
         ))}
         {/* Etiquetas: variables de entrada (izquierda) y salidas del modelo (derecha) */}
         {labeled && nodes[0]!.map(([x, y], j) => (
-          <text key={`in-${j}`} x={x - 12} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="#9fb4d4">{INPUT_LABELS[j]}</text>
+          <text key={`in-${j}`} x={x - 12} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="var(--color-muted)">{INPUT_LABELS[j]}</text>
         ))}
         {labeled && revealed >= total && nodes[total - 1]!.map(([x, y], j) => (
           <text key={`out-${j}`} x={x + 12} y={y + 3.5} fontSize={10.5} className={reduced ? undefined : "nn-layer-in"}
-            fill={j === 2 && arch.status !== "design" ? "#00bfa6" : "#9fb4d4"}>{OUTPUT_LABELS[j]}</text>
+            fill={j === 2 && arch.status !== "design" ? "var(--color-teal)" : "var(--color-muted)"}>{OUTPUT_LABELS[j]}</text>
         ))}
         {/* Nodos y rótulos de capa */}
         {arch.layers.map((layer, i) => {
@@ -219,12 +219,12 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setSelected(isSel ? null : layer.id)}>
               {nodes[i]!.map(([x, y], j) => (
                 <g key={j}>
-                  {/* Halo simple en lugar de un filtro drop-shadow por nodo (mucho más liviano) */}
-                  <circle cx={x} cy={y} r={lit ? 12 : 10} fill={color} fillOpacity={lit ? 0.22 : 0.1} />
-                  <circle cx={x} cy={y} r={isSel ? 8 : 6.5} fill="#06152b" stroke={color} strokeWidth={isSel ? 2.6 : 1.8} />
+                  {/* Halo simple en lugar de un filtro de sombra por nodo (mucho más liviano) */}
+                  <circle cx={x} cy={y} r={lit ? 12 : 10} fill={color} fillOpacity={lit ? 0.25 : 0.1} />
+                  <circle cx={x} cy={y} r={isSel ? 8 : 6.5} fill="var(--color-surface)" stroke={color} strokeWidth={isSel ? 2.6 : 1.8} />
                 </g>
               ))}
-              <text x={nodes[i]![0]![0]} y={H - 8} textAnchor="middle" fontSize={11} fill={isSel ? "#eaf2ff" : "#8ea3c2"}>
+              <text x={nodes[i]![0]![0]} y={H - 8} textAnchor="middle" fontSize={11} fill={isSel ? "var(--color-text)" : "var(--color-muted)"}>
                 {layer.name}
               </text>
             </g>

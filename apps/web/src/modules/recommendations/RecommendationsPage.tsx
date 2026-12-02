@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlarmClock, ArrowRight, Bot, ClipboardCheck, Gauge, ShieldAlert, Sparkles, UserX } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { TrendChart } from "../../components/charts";
+import { ProgressBar, TrendChart } from "../../components/charts";
 import { Badge, Button, EmptyState, ErrorState, PageHeader, Panel, Skeleton, Tabs, type TabItem } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -59,11 +59,36 @@ export function useMyRecommendations(offeringId?: string, history = false, enabl
   });
 }
 
-export function MetricsTable() {
+export const COMPACT_KINDS = 5;
+
+export function MetricsTable({ compact }: { compact?: boolean }) {
   const metrics = useQuery({ queryKey: ["recommendations", "metrics"], queryFn: () => api<KindMetrics[]>("/recommendations/metrics") });
   if (metrics.isPending) return <Skeleton className="h-32" />;
   if (metrics.isError) return <ErrorState error={metrics.error} onRetry={() => metrics.refetch()} />;
   if (!metrics.data.length) return <EmptyState icon={Sparkles} title="Sin datos aún" description="Las métricas aparecen cuando los estudiantes reciben y responden recomendaciones." />;
+  if (compact) {
+    // Variante del Resumen (D58): lista de los 5 tipos con más recomendaciones generadas, sin tabla ni desplazamiento.
+    const top = [...metrics.data].sort((a, b) => b.total - a.total).slice(0, COMPACT_KINDS);
+    return (
+      <ul className="flex min-w-0 flex-col gap-3" data-testid="metrics-compact">
+        {top.map((m) => {
+          const label = KIND_META[m.kind]?.label ?? m.kind;
+          return (
+            <li key={m.kind} className="min-w-0">
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="truncate" title={label}>{label}</span>
+                <span className="shrink-0 font-semibold" title="Aceptación">{pct(m.acceptance_rate)}</span>
+              </div>
+              <ProgressBar value={m.acceptance_rate ?? 0} className="mt-1" />
+              <p className="mt-1 truncate text-[11px] text-muted">
+                {m.total} generadas · {m.completada} completadas · utilidad {pct(m.useful_rate)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[560px] text-left text-sm">
@@ -107,7 +132,7 @@ function TeacherActions() {
               <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{a.title}</p><Badge tone={meta.tone}>{a.course}</Badge></div>
               <p className="mt-0.5 text-sm text-muted">{a.reason}</p>
             </div>
-            <Link to={a.link} className="inline-flex items-center gap-1 rounded-[10px] bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1a8cf0]">
+            <Link to={a.link} className="btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium">
               {meta.cta} <ArrowRight className="size-3.5" />
             </Link>
           </li>
@@ -169,10 +194,10 @@ function ManagementInsights() {
           <Panel title="Evolución semanal" subtitle="Sugerencias generadas y qué hicieron los estudiantes con ellas">
             {data.data.weekly.length >= 2 ? (
               <TrendChart labels={data.data.weekly.map((w) => fmtWeek.format(new Date(w.week_start)))} series={[
-                { key: "g", label: "Generadas", unit: "sug.", color: "#20c8f5", values: data.data.weekly.map((w) => w.generated) },
-                { key: "c", label: "Completadas", unit: "sug.", color: "#00bfa6", values: data.data.weekly.map((w) => w.completed) },
-                { key: "a", label: "Aceptadas", unit: "sug.", color: "#8b4dff", values: data.data.weekly.map((w) => w.accepted) },
-                { key: "d", label: "Descartadas", unit: "sug.", color: "#ff5c8a", values: data.data.weekly.map((w) => w.discarded) },
+                { key: "g", label: "Generadas", unit: "sug.", color: "var(--color-cyan)", values: data.data.weekly.map((w) => w.generated) },
+                { key: "c", label: "Completadas", unit: "sug.", color: "var(--color-teal)", values: data.data.weekly.map((w) => w.completed) },
+                { key: "a", label: "Aceptadas", unit: "sug.", color: "var(--color-violet)", values: data.data.weekly.map((w) => w.accepted) },
+                { key: "d", label: "Descartadas", unit: "sug.", color: "var(--color-danger)", values: data.data.weekly.map((w) => w.discarded) },
               ]} />
             ) : data.data.weekly.length === 1 ? (
               // Con una sola semana no hay tendencia que dibujar: se muestran sus cifras.
@@ -315,7 +340,7 @@ export function TutorPage() {
       <PageHeader title="IA Tutor" description="Elige un curso y pregunta qué hacer ahora. El tutor revisa tu avance, entregas y notas." />
       <Panel glow>
         <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-violet"><Bot className="size-5" /></div>
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary"><Bot className="size-5" /></div>
           <div className="flex-1">
             <p className="text-sm">Hola, {user?.full_name.split(" ")[0]}. ¿En qué curso quieres avanzar?</p>
             <div className="mt-3 flex flex-wrap gap-2">

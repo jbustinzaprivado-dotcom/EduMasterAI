@@ -135,9 +135,9 @@ export function AnalyticsPage() {
               <EmptyState icon={BarChart3} title="Sin actividad en el rango" description="Amplía las fechas o quita filtros." />
             ) : (
               <TrendChart labels={d.weekly.map((w) => fmtWeek.format(new Date(w.week_start)))} series={[
-                { key: "s", label: "Estudiantes activos", unit: "est.", color: "#8b4dff", values: d.weekly.map((w) => w.active_students) },
-                { key: "h", label: "Horas", unit: "h", color: "#00bfa6", values: d.weekly.map((w) => w.hours) },
-                { key: "e", label: "Entregas", unit: "ent.", color: "#20c8f5", values: d.weekly.map((w) => w.submissions) },
+                { key: "s", label: "Estudiantes activos", unit: "est.", color: "var(--color-violet)", values: d.weekly.map((w) => w.active_students) },
+                { key: "h", label: "Horas", unit: "h", color: "var(--color-teal)", values: d.weekly.map((w) => w.hours) },
+                { key: "e", label: "Entregas", unit: "ent.", color: "var(--color-cyan)", values: d.weekly.map((w) => w.submissions) },
               ]} />
             )}
           </Panel>

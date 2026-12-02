@@ -27,7 +27,7 @@ export function PendingModulePage({ module: m }: { module: ModuleDef }) {
             {PHASES.map((p) => (
               <li key={p.n} className="flex items-center gap-2.5 text-sm">
                 {p.status === "done" ? <CheckCircle2 className="size-4 text-teal" /> : p.status === "partial" ? <CircleDot className="size-4 text-cyan" /> : <Circle className="size-4 text-muted/50" />}
-                <span className={cx(p.n === m.phase ? "font-semibold text-[#b593ff]" : p.status === "partial" ? "text-cyan" : "text-muted")}>
+                <span className={cx(p.n === m.phase ? "font-semibold text-violet" : p.status === "partial" ? "text-cyan" : "text-muted")}>
                   {p.n}. {p.name}
                 </span>
                 {p.n === m.phase && <Badge tone="violet">este módulo</Badge>}

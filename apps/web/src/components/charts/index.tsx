@@ -33,7 +33,7 @@ export function TrendChart({ labels, series, height = 200 }: { labels: string[];
           onMouseLeave={() => setHover(null)}>
           {[0, 0.25, 0.5, 0.75, 1].map((f) => (
             <line key={f} x1={pad.l} x2={W - pad.r} y1={pad.t + f * (H - pad.t - pad.b)} y2={pad.t + f * (H - pad.t - pad.b)}
-              stroke="rgb(32 140 245 / 0.12)" />
+              stroke="var(--color-line)" />
           ))}
           {series.map((s) => {
             const max = Math.max(1, ...s.values);
@@ -43,16 +43,16 @@ export function TrendChart({ labels, series, height = 200 }: { labels: string[];
             return (
               <g key={s.key}>
                 <path d={area} fill={s.color} opacity={0.08} />
-                <path d={d} fill="none" stroke={s.color} strokeWidth={2.2} style={{ filter: `drop-shadow(0 0 4px ${s.color})` }} />
+                <path d={d} fill="none" stroke={s.color} strokeWidth={2} />
                 {s.values.map((v, i) => (
-                  <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? 4.5 : 2.8} fill="#06152b" stroke={s.color} strokeWidth={2} />
+                  <circle key={i} cx={x(i)} cy={y(v)} r={hover === i ? 4.5 : 2.8} fill="var(--color-surface)" stroke={s.color} strokeWidth={2} />
                 ))}
               </g>
             );
           })}
           {labels.map((l, i) => (
             <g key={l + i}>
-              <text x={x(i)} y={H - 6} textAnchor="middle" fontSize={10.5} fill="#8ea3c2">{l}</text>
+              <text x={x(i)} y={H - 6} textAnchor="middle" fontSize={10.5} fill="var(--color-muted)">{l}</text>
               <rect x={x(i) - (W - pad.l - pad.r) / (2 * Math.max(n - 1, 1))} y={0}
                 width={(W - pad.l - pad.r) / Math.max(n - 1, 1)} height={H} fill="transparent"
                 onMouseEnter={() => setHover(i)} />
@@ -88,7 +88,7 @@ export function Donut({ slices, center }: { slices: Slice[]; center: string }) {
     <div className="flex flex-wrap items-center gap-5">
       <svg viewBox="0 0 140 140" className="size-36 shrink-0" role="img"
         aria-label={slices.map((s) => `${s.label}: ${s.value}`).join(", ")}>
-        <circle cx={70} cy={70} r={r} fill="none" stroke="rgb(13 43 82)" strokeWidth={16} />
+        <circle cx={70} cy={70} r={r} fill="none" stroke="var(--color-surface-2)" strokeWidth={16} />
         {total > 0 && slices.map((s) => {
           const len = (s.value / total) * c;
           const el = (
@@ -100,8 +100,8 @@ export function Donut({ slices, center }: { slices: Slice[]; center: string }) {
           offset += len;
           return el;
         })}
-        <text x={70} y={68} textAnchor="middle" fontSize={22} fontWeight={700} fill="#eaf2ff">{center}</text>
-        <text x={70} y={86} textAnchor="middle" fontSize={10} fill="#8ea3c2">finalización</text>
+        <text x={70} y={68} textAnchor="middle" fontSize={22} fontWeight={600} fill="var(--color-text)" fontFamily="var(--font-display)">{center}</text>
+        <text x={70} y={86} textAnchor="middle" fontSize={10} fill="var(--color-muted)">finalización</text>
       </svg>
       <ul className="space-y-1.5 text-sm">
         {slices.map((s) => (
@@ -122,7 +122,7 @@ export function ProgressBar({ value, className }: { value: number; className?: s
   return (
     <div className={className}>
       <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div className="h-full rounded-full bg-gradient-to-r from-primary to-cyan shadow-[0_0_8px_var(--color-cyan)]" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );

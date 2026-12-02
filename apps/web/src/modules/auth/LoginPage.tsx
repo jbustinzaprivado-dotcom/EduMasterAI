@@ -4,6 +4,7 @@ import { Navigate } from "react-router";
 import { ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { Badge, Button } from "../../components/ui";
+import { ThemeToggle } from "../../lib/theme";
 
 // Cuentas DEMO creadas por app.seed (sin contraseña: la define el equipo en el .env).
 const DEMO_ACCOUNTS = [
@@ -41,13 +42,16 @@ export function LoginPage() {
 
   return (
     <div className="relative flex min-h-full items-center justify-center overflow-hidden px-4 py-10">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgb(8_127_229/0.22),transparent_45%),radial-gradient(circle_at_80%_80%,rgb(139_77_255/0.18),transparent_45%)]" />
+      <ThemeToggle className="absolute top-4 right-4" />
       <div className="relative grid w-full max-w-4xl gap-6 md:grid-cols-[1.1fr_1fr]">
         <div className="flex flex-col justify-center gap-4">
           <img src="/favicon.svg" alt="" className="size-12" />
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            EduMaster<span className="text-cyan">.ai</span>
-          </h1>
+          <div>
+            <h1 className="font-display text-3xl font-semibold sm:text-4xl">
+              EduMaster<span className="text-accent">.ai</span>
+            </h1>
+            <span aria-hidden className="mt-3 block h-[3px] w-10 rounded-full bg-accent" />
+          </div>
           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-muted">Aprende · Practica · Destaca</p>
           <p className="max-w-md text-sm text-muted">
             Plataforma de aprendizaje inteligente: gestión académica, analítica y redes neuronales bajo supervisión humana.
@@ -59,9 +63,9 @@ export function LoginPage() {
           </div>
         </div>
 
-        <form onSubmit={submit} className="panel panel-glow flex flex-col gap-4 p-6" noValidate>
+        <form onSubmit={submit} className="panel flex flex-col gap-4 p-6" noValidate>
           <div>
-            <h2 className="text-lg font-semibold">Iniciar sesión</h2>
+            <h2 className="font-display text-lg font-semibold">Iniciar sesión</h2>
             <p className="text-xs text-muted">Usa el código de tu institución.</p>
           </div>
           <div>

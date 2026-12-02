@@ -35,15 +35,19 @@ test.describe("Acceso y permisos (§3, §11)", () => {
     await expect(page.getByText("Sin permiso")).toBeVisible();
   });
 
-  test("el login y el resumen no tienen fallas de accesibilidad críticas", async ({ page }) => {
-    await page.goto("/login");
-    const loginScan = await new AxeBuilder({ page }).analyze();
-    expect(loginScan.violations.filter((v) => v.impact === "critical")).toEqual([]);
-    await login(page, "ANDINO", "docente@andino.demo");
-    await expect(page.getByText("Indicadores")).toBeVisible();
-    const dash = await new AxeBuilder({ page }).analyze();
-    expect(dash.violations.filter((v) => v.impact === "critical").map((v) => v.id)).toEqual([]);
-  });
+  for (const theme of ["light", "dark"] as const) {
+    test(`el login y el resumen no tienen fallas de accesibilidad críticas (tema ${theme === "light" ? "claro" : "oscuro"})`, async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem("edumaster.theme", t), theme);
+      await page.goto("/login");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      const loginScan = await new AxeBuilder({ page }).analyze();
+      expect(loginScan.violations.filter((v) => v.impact === "critical")).toEqual([]);
+      await login(page, "ANDINO", "docente@andino.demo");
+      await expect(page.getByText("Indicadores")).toBeVisible();
+      const dash = await new AxeBuilder({ page }).analyze();
+      expect(dash.violations.filter((v) => v.impact === "critical").map((v) => v.id)).toEqual([]);
+    });
+  }
 
   test("en celular no hay desplazamiento horizontal", async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true });

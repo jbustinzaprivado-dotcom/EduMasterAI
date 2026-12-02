@@ -184,10 +184,10 @@ para encontrar rápido qué pasó.
   recomendaciones, notificaciones en vivo, certificados, mapa, comunidad, rutas, analítica, habilidades, lecciones y contraseñas.
 - **5 pruebas de ML**: sin fuga de información, definición de la etiqueta, simulación reproducible y
   NumPy = PyTorch.
-- **27 pruebas E2E (Playwright)**: un navegador real recorre la web como lo haría una persona: inicia sesión, marca
+- **34 pruebas E2E (Playwright)**: un navegador real recorre la web como lo haría una persona: inicia sesión, marca
   actividades, pide ayuda al IA Tutor, recibe una nota en vivo mientras otro navegador califica, aprueba el modelo,
   verifica un certificado sin sesión, exporta analítica y valida una competencia. También revisa accesibilidad
-  y que en celular no haya desplazamiento horizontal.
+  en ambos temas, el botón de tema y que el Resumen no tenga desplazamiento horizontal (en celular, 1024 y 1366 px).
 - **GitHub Actions (CI)** repite las pruebas contra PostgreSQL real, verifica las migraciones y que la
   bitácora rechace borrados, y compila la web.
 
@@ -202,3 +202,20 @@ para encontrar rápido qué pasó.
 - **`demo.bat`** abre la dirección pública; si no se puede instalar `cloudflared`, basta con dejar el archivo
   `cloudflared.exe` en la carpeta del proyecto.
 - Una instalación limpia, desde cero, tardó 46 segundos y pasó el smoke test.
+
+## 19. La pantalla: tema claro, tema oscuro y un estilo propio
+
+- En la exposición, el proyector no dejaba leer el tema oscuro. Ahora la plataforma abre en **tema claro** (fondo
+  marfil, texto tinta) y el botón **sol/luna** de la barra superior, o de la esquina del login, cambia al oscuro (D57).
+- Es como el interruptor de la luz de un aula: cada navegador recuerda cómo lo dejaste (se guarda en
+  `localStorage` con la clave `edumaster.theme`). Un archivo pequeño, `theme-init.js`, enciende la luz correcta
+  **antes** de que se dibuje la página, para que no haya un parpadeo oscuro.
+- Los colores no están escritos en cada pantalla: todas usan **tokens** con nombre (`text`, `muted`, `primary`…),
+  como las etiquetas de los botes de pintura. Cambiar de tema es cambiar el contenido de los botes, no repintar.
+- Estilo **editorial sobrio** (D59): títulos con la letra Fraunces, paneles planos sin brillos, un filete coral
+  en el menú y en la marca. La red neuronal conserva sus colores por capa (entrada, proyección, ocultas, temporal
+  y salidas) y su animación.
+- **Resumen sin barras horizontales** (D58): las tablas de habilidades y de recomendaciones del Resumen tienen una
+  versión compacta (iniciales de nivel con su leyenda y una lista con barras). Las tablas completas siguen en sus
+  páginas. Una prueba E2E lo comprueba a 1024 y 1366 px de ancho.
+
