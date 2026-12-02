@@ -40,7 +40,8 @@ FIGURES: dict[int, list[tuple[str, str]]] = {
     8: [("02-dashboard-admin", "Panel de la administración: red neuronal etiquetada, indicadores, progreso, mapa, "
          "finalización, habilidades, actividad y hoja de ruta."),
         ("16-dashboard-estudiante", "Panel personal de la estudiante."),
-        ("25-movil-estudiante", "El mismo panel en un teléfono (390 px).")],
+        ("25-movil-estudiante", "El mismo panel en un teléfono (390 px)."),
+        ("30-dashboard-oscuro", "El panel en tema oscuro: se cambia con el botón sol/luna y se recuerda (D57).")],
     9: [("19-notificaciones", "Notificaciones en vivo (SSE) en la campana.")],
     10: [("20-certificados", "Certificados emitidos automáticamente, con folio y PDF."),
          ("21-verificacion-publica", "Verificación pública sin sesión: solo datos mínimos.")],
@@ -50,13 +51,17 @@ FIGURES: dict[int, list[tuple[str, str]]] = {
     14: [("03-modelo-candidato", "Model card: comparación con baselines, segmentos, calibración y limitaciones.")],
     15: [("04-modelo-confirmar-aprobacion", "Aprobación humana antes de publicar el modelo en la institución."),
          ("08-oferta-riesgo-ia", "Riesgo de abandono por estudiante en la oferta del docente."),
-         ("09-alerta-factores", "Alerta con los factores que la explican; el docente la atiende o descarta.")],
+         ("09-alerta-factores", "Alerta con los factores que la explican; el docente la atiende o descarta."),
+         ("31-entrenamiento-versionado", "Asistente de datasets y entrenamiento versionado: origen, validación, "
+          "entrenamiento candidato y aprobación.")],
     16: [("17-ia-tutor", "IA Tutor: «¿Qué hago ahora?» con motivo e impacto esperado."),
          ("27-recomendaciones-estudiante", "Bandeja de la estudiante: Vigentes · Historial · Cómo me han servido."),
          ("28-acciones-docente", "Acciones sugeridas para el docente, calculadas en el momento."),
          ("29-recomendaciones-metricas", "Métricas para la gestión: aceptación por tipo, semana y curso, y motivos de descarte.")],
     17: [("06-red-neuronal", "Visualizador de la arquitectura con el modelo publicado y el inspector de capa."),
-         ("26-red-recorrido", "Recorrido real de la predicción de una estudiante, capa por capa hasta la salida.")],
+         ("26-red-recorrido", "Recorrido real de la predicción de una estudiante, capa por capa hasta la salida."),
+         ("32-recorrido-camino-correcto", "«Camino correcto»: la ruta de la variable con mayor aporte real, "
+          "para contrastar con el seguimiento docente.")],
     18: [("24-operacion", "Pantalla de Operación: latencia, errores y conexiones frente a los objetivos de §10.5.")],
 }
 
@@ -167,6 +172,7 @@ FIGURES_SIMPLE: dict[int, list[tuple[str, str]]] = {
     11: [("19-notificaciones", "El timbre: el aviso llega al instante, sin recargar.")],
     12: [("21-verificacion-publica", "El diploma con código: cualquiera lo verifica sin cuenta.")],
     15: [("12-habilidades-heatmap", "El estimado y el oficial: mapa de calor de competencias.")],
+    19: [("30-dashboard-oscuro", "El interruptor de la luz: el mismo panel en tema oscuro.")],
 }
 
 
@@ -272,16 +278,17 @@ def main() -> None:
 
 | Aspecto | Resultado |
 |---|---|
-| Periodo | Propuesto el 12-11-2026 · desarrollo del 17-11 al 19-11-2026 · exposición de avance el 19-11-2026 · mejoras finales del 25-11 al 26-11-2026 |
+| Periodo | Propuesto el 12-11-2026 · desarrollo del 17-11 al 19-11-2026 · exposición de avance el 19-11-2026 · mejoras finales del 25-11 al 26-11-2026 · frontend v2 y entrenamiento desde la web el 01-12-2026 |
 | Fases del §14 | 0 a 8 completas (ver backlog). Pendientes no bloqueantes: escaneo de dependencias en la CI y ranking aprendido (cabeza D) |
 | Arquitectura | Monolito modular: FastAPI + SQLAlchemy/Alembic, React 19 + TypeScript, PyTorch para entrenar y NumPy para predecir |
 | Despliegue | PC propio + Cloudflare Tunnel (HTTPS público), smoke test previo, respaldo cifrado, runbooks y guía para instalar en otro equipo con `actualizar.bat` |
-| IA | Riesgo de abandono con red multitarea GRU calibrada (ROC-AUC 0,866 en prueba), aprobación humana por institución, rollback y recorrido real de cada predicción por la red |
+| IA | Riesgo de abandono con red multitarea GRU calibrada (ROC-AUC 0,866 en prueba), aprobación humana por institución, rollback, recorrido real de cada predicción por la red y entrenamiento versionado desde la web (siempre como candidato) |
 | Recomendaciones | Motor de reglas explicable con 10 tipos de sugerencia, motivo de prioridad y de cierre, y una vista por rol |
-| Calidad | 98 pruebas de API, 5 de ML, 8 de web y 27 recorridos E2E con Playwright; CI con 4 trabajos en cada cambio |
+| Calidad | 104 pruebas de API, 5 de ML, 8 de web y 34 recorridos E2E con Playwright (incluye accesibilidad en ambos temas); CI con 4 trabajos en cada cambio |
 | Seguridad | OAuth2 con renovación rotatoria, RBAC/ABAC, aislamiento multi-institución, OWASP Top 10, cabeceras CSP/HSTS |
 | Rendimiento | Aula de 40 personas: dashboard p95 0,9 s (objetivo 2,5 s), inferencia 0,25 s (objetivo 0,8 s) |
-| Decisiones | 56 decisiones registradas (D01-D56), cada una con la sección del documento que la respalda |
+| Interfaz | Tema claro por defecto con botón sol/luna, estilo editorial propio y Resumen sin desplazamiento horizontal (D57-D59) |
+| Decisiones | 59 decisiones registradas (D01-D59), cada una con la sección del documento que la respalda |
 
 ### Hallazgos de las pruebas en entorno real (19-11-2026)
 
@@ -300,6 +307,14 @@ def main() -> None:
    conexiones por recorrido cruzaban neuronas ajenas; con la topología real son 0 en 26 recorridos (D53).
 6. **Instalación limpia desde cero:** se probó en una carpeta nueva (46 s, smoke test en verde) y el instalador ya no
    exige Node ni sigue adelante si fallan las migraciones (D56).
+
+### Hallazgos tras la exposición (01-12-2026)
+
+7. **Proyector:** el tema oscuro casi no se leía proyectado. Se agregó un tema claro por defecto con botón para
+   cambiar y se reemplazó la paleta copiada de la referencia por una identidad propia (D57, D59). Al medir el
+   contraste, 4 colores del tema claro se oscurecieron para cumplir AA.
+8. **Tablas del Resumen:** dos tablas en columnas de un tercio tenían barra horizontal y escondían columnas; ahora
+   usan variantes compactas y una prueba E2E lo verifica a 1024 y 1366 px (D58).
 """
     principales = "".join(figure(f, c) for f, c in [
         ("02-dashboard-admin", "Panel de la administración."),

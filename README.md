@@ -119,8 +119,9 @@ cd ml && .venv/Scripts/python -m pytest
 4. **Red neuronal** muestra el modelo publicado, sus métricas y la latencia de la última inferencia. Con el
    selector de arriba, elige PY-101 y a Valeria (o «Todos los estudiantes»): la misma red se recorre con datos
    reales y la señal avanza capa por capa; un clic en una neurona muestra su activación y de dónde recibe la
-   señal (D51, D52). **Por turnos** sigue cada variable, una tras otra, neurona por neurona hasta la salida, y
-   **Variable específica** muestra solo el camino de la que elijas (D53).
+   señal (D51, D52). **Todas** propaga todas las variables, **Paso a paso** avanza una capa por clic y
+   **Camino correcto** sigue la ruta de la variable con mayor aporte real hasta el riesgo de abandono; «Pesos
+   permitidos» oculta las conexiones débiles sin tocar el modelo.
 5. `estudiante@andino.demo` → **IA Tutor** → «¿Qué hago ahora?»: sugerencias con su motivo; acepta o valora una.
 6. De vuelta como docente, el curso muestra las **recomendaciones del grupo**.
 7. **En vivo:** con Valeria abierta en otra ventana, el docente califica su entrega en **Evaluaciones** y a ella

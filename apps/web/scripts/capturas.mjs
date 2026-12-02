@@ -18,9 +18,10 @@ const browser = await chromium.launch({ channel: process.platform === "win32" ? 
 const done = [];
 const failed = [];
 
-async function newPage(viewport = { width: 1440, height: 900 }) {
-  const ctx = await browser.newContext({ baseURL: BASE, viewport, colorScheme: "dark", locale: "es-PE",
-    timezoneId: "America/Lima" });
+// Tema (D57): claro por defecto; con theme "dark" se guarda la elección antes de cargar, como haría el botón sol/luna.
+async function newPage(viewport = { width: 1440, height: 900 }, theme = "light") {
+  const ctx = await browser.newContext({ baseURL: BASE, viewport, locale: "es-PE", timezoneId: "America/Lima" });
+  await ctx.addInitScript((t) => localStorage.setItem("edumaster.theme", t), theme);
   return ctx.newPage();
 }
 
@@ -31,6 +32,9 @@ async function login(page, org, email) {
   await page.getByLabel("Contraseña").fill(PASSWORD);
   await page.getByRole("button", { name: "Entrar" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/login")); // en móvil el menú está oculto
+  // La red del Resumen aparece por capas: se espera a que termine antes de capturar.
+  await page.getByText("Recomendaciones").first().waitFor({ timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(3500);
 }
 
 async function settle(page) {
@@ -72,10 +76,20 @@ await step("admin", async () => {
   await login(admin, "ANDINO", "admin@andino.demo");
   await shot(admin, "02-dashboard-admin", { full: true });
   await admin.goto("/modelos");
+  // El catálogo DEMO del asistente de entrenamiento tarda unos segundos la primera vez.
+  await admin.getByRole("heading", { name: "Datasets y entrenamiento versionado" }).waitFor({ timeout: 30000 });
+  await admin.getByRole("button", { name: /Catálogo DEMO/ }).click();
+  await admin.getByTestId("dataset-catalog-item").first().waitFor({ timeout: 30000 });
+  await admin.waitForTimeout(500);
+  await shot(admin, "31-entrenamiento-versionado", { full: true });
+  await admin.getByTestId("model-view-candidates").click();
+  await admin.getByRole("button", { name: /Ver ficha/ }).first().click();
   await shot(admin, "03-modelo-candidato");
   await admin.getByRole("button", { name: "Aprobar publicación" }).click();
   await shot(admin, "04-modelo-confirmar-aprobacion");
   await admin.getByRole("button", { name: "Sí, aprobar" }).click();
+  await admin.getByTestId("model-view-active").filter({ hasText: "(1)" }).waitFor({ timeout: 30000 });
+  await admin.getByTestId("model-view-active").click();
   await admin.getByText("Publicado en tu institución").first().waitFor();
   await shot(admin, "05-modelo-publicado", { full: true });
   await admin.goto("/red-neuronal");
@@ -125,6 +139,11 @@ await step("recorrido", async () => {
   // Se espera a que la señal llegue a la salida y muestre la probabilidad.
   await doc.getByTestId("trace-svg").getByText(/C · Riesgo de abandono · \d+ %/).waitFor({ timeout: 12000 });
   await shot(doc, "26-red-recorrido", { full: true });
+  // Camino correcto: la ruta de la variable con mayor aporte real, con la tarjeta de contraste docente.
+  await doc.getByRole("button", { name: "Camino correcto" }).click();
+  await doc.getByTestId("trace-guided-card").waitFor();
+  await doc.getByTestId("trace-svg").getByText(/C · Riesgo de abandono · \d+ %/).waitFor({ timeout: 12000 });
+  await shot(doc, "32-recorrido-camino-correcto", { full: true });
 });
 
 // Recomendaciones v2 (D55): acciones sugeridas del docente.
@@ -185,6 +204,13 @@ await step("gestion", async () => {
   await admin.goto("/recomendaciones?seccion=metricas");
   await admin.getByText("Aceptación y utilidad por tipo").waitFor();
   await shot(admin, "29-recomendaciones-metricas", { full: true });
+});
+
+// ---------- Tema oscuro (D57) ----------
+const dark = await newPage({ width: 1440, height: 900 }, "dark");
+await step("oscuro", async () => {
+  await login(dark, "ANDINO", "admin@andino.demo");
+  await shot(dark, "30-dashboard-oscuro");
 });
 
 // ---------- Móvil ----------
