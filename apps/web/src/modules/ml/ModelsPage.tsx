@@ -71,7 +71,7 @@ function ModelCard({ m }: { m: ModelOut }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel glow title={`${m.name} · ${versionLabel(m.version)}`} subtitle={`${c.task} · registrado ${formatDateTime(m.registered_at)}`}
+      <Panel title={`${m.name} · ${versionLabel(m.version)}`} subtitle={`${c.task} · registrado ${formatDateTime(m.registered_at)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {m.published_here ? <Badge tone="teal"><CheckCircle2 className="size-3" /> Publicado en tu institución</Badge>

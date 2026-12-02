@@ -35,7 +35,7 @@ function GradePanel({ assessment, onClose }: { assessment: Assessment; onClose: 
   });
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Calificar">
-      <div className="panel panel-glow flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-5">
+      <div className="panel flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-y-auto p-5">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold">{assessment.title}</h2>
@@ -82,7 +82,7 @@ function SubmitDialog({ assessment, onClose }: { assessment: Assessment; onClose
   });
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Entregar">
-      <form className="panel panel-glow flex w-full max-w-lg flex-col gap-3 p-5" onSubmit={(e: FormEvent) => { e.preventDefault(); submit.mutate(); }}>
+      <form className="panel flex w-full max-w-lg flex-col gap-3 p-5" onSubmit={(e: FormEvent) => { e.preventDefault(); submit.mutate(); }}>
         <h2 className="font-semibold">{assessment.title}</h2>
         {assessment.instructions && <p className="text-sm text-muted">{assessment.instructions}</p>}
         <label className="label" htmlFor="answer">Tu respuesta</label>
@@ -118,7 +118,7 @@ function NewAssessmentDialog({ onClose }: { onClose: () => void }) {
   });
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Nueva evaluación">
-      <form className="panel panel-glow grid w-full max-w-lg gap-3 p-5 sm:grid-cols-2" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+      <form className="panel grid w-full max-w-lg gap-3 p-5 sm:grid-cols-2" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
         <h2 className="font-semibold sm:col-span-2">Nueva evaluación</h2>
         <div className="sm:col-span-2"><label className="label" htmlFor="a-off">Oferta</label>
           <select id="a-off" className="field" value={form.offering} onChange={set("offering")} required>

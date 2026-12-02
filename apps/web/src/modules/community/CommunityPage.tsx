@@ -87,7 +87,7 @@ function ThreadView({ postId, onBack }: { postId: string; onBack: () => void }) 
   return (
     <div className="flex flex-col gap-3">
       <button onClick={onBack} className="inline-flex items-center gap-1 self-start text-xs text-muted hover:text-cyan"><ArrowLeft className="size-3.5" /> Volver al espacio</button>
-      <Panel glow>
+      <Panel>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <Badge tone={post.kind === "anuncio" ? "warning" : "cyan"}>{post.kind}</Badge>
           <Author name={post.author_name} teacher={post.author_is_teacher} /> · {relativeTime(post.created_at)}
@@ -227,7 +227,7 @@ export function CommunityPage() {
                 {space.data.posts.length === 0 && <EmptyState icon={MessagesSquare} title="Aún no hay publicaciones" description="Inicia el primer debate del curso." />}
                 {space.data.posts.map((p) => (
                   <button key={p.id} onClick={() => go({ post: p.id })}
-                    className={cx("panel flex flex-col gap-1 p-4 text-left transition-colors hover:border-cyan/50", p.kind === "anuncio" && "panel-glow", p.hidden && "opacity-60")}>
+                    className={cx("panel flex flex-col gap-1 p-4 text-left transition-colors hover:border-cyan/50", p.hidden && "opacity-60")}>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                       {p.kind === "anuncio" ? <Badge tone="warning"><Megaphone className="size-3" /> anuncio</Badge> : <Badge tone="cyan">debate</Badge>}
                       <Author name={p.author_name} teacher={p.author_is_teacher} /> · {relativeTime(p.created_at)}

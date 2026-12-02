@@ -68,6 +68,52 @@ test("recorrido real de una predicción por la red (D51)", async ({ page }) => {
   await expect(page.getByRole("img", { name: /^Arquitectura/ })).toBeVisible();
 });
 
+async function traceValeria(page: import("@playwright/test").Page) {
+  await login(page, "ANDINO", "docente@andino.demo");
+  await page.getByRole("link", { name: "Red neuronal" }).click();
+  const offering = page.getByLabel("Oferta", { exact: true });
+  const py101 = await offering.locator("option", { hasText: "PY-101" }).first().getAttribute("value");
+  await offering.selectOption(py101!);
+  await page.getByLabel("Estudiante", { exact: true }).selectOption({ label: "Valeria Mendoza" });
+  await expect(page.getByTestId("trace-svg")).toHaveAccessibleName(/Recorrido de la predicción de Valeria Mendoza/);
+}
+
+test("recorrido «Por turnos»: una variable tras otra en orden de aporte y se detiene al final (D60)", async ({ page }) => {
+  await traceValeria(page);
+  await page.getByRole("button", { name: "Por turnos" }).click();
+  const label = page.getByTestId("trace-turn-label");
+  await expect(label).toContainText(/^Variable 1 de (\d+): .+ \(-?\d\.\d\d\) · \d+ neuronas hasta la salida$/);
+  const total = Number((await label.textContent())!.match(/de (\d+)/)![1]);
+  expect(total).toBeGreaterThan(1);
+  // Avanza solo (~3 s por variable a 1×) y se puede pausar.
+  await expect(label).toContainText("Variable 2 de", { timeout: 8000 });
+  await page.getByTestId("trace-play").click();
+  await expect(page.getByTestId("trace-play")).toHaveText("Reanudar");
+  const paused = await label.textContent();
+  await page.waitForTimeout(1500);
+  await expect(label).toHaveText(paused!);
+  // A 2× termina con la última variable y no vuelve a empezar.
+  await page.getByLabel("Velocidad").selectOption("2");
+  await page.getByTestId("trace-play").click();
+  await expect(page.getByTestId("trace-play")).toHaveText("Repetir", { timeout: 30000 });
+  await expect(label).toContainText(`Variable ${total} de ${total}`);
+});
+
+test("«Por turnos» con movimiento reducido muestra cada camino completo y avanza con Siguiente (D60)", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await traceValeria(page);
+  await page.getByRole("button", { name: "Por turnos" }).click();
+  const label = page.getByTestId("trace-turn-label");
+  await expect(label).toContainText("Variable 1 de");
+  await expect(page.getByTestId("trace-svg").getByText(/C · Riesgo de abandono · \d+ %/)).toBeVisible();
+  await page.waitForTimeout(4000);
+  await expect(label).toContainText("Variable 1 de"); // sin animación no avanza solo
+  await page.getByRole("button", { name: "Siguiente variable" }).click();
+  await expect(label).toContainText("Variable 2 de");
+  await page.getByRole("button", { name: "Variable anterior" }).click();
+  await expect(label).toContainText("Variable 1 de");
+});
+
 test("el estudiante no ve el recorrido de su predicción (D22)", async ({ page }) => {
   await login(page, "ANDINO", "estudiante@andino.demo");
   await page.getByRole("link", { name: "Red neuronal" }).click();

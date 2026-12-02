@@ -100,12 +100,36 @@ Regla: **ningún panel del Resumen tiene barra de desplazamiento horizontal ni c
 - Tablas con desplazamiento horizontal en **otras** páginas (Usuarios, Analítica, Actividad, Curso, Modelos, Operación, Recomendaciones, Habilidades): son tablas de detalle y se quedan como están, salvo que el usuario lo pida.
 - Cambios de composición del dashboard (orden de paneles, §5.2 / D39): no cambian.
 
+## 5. Ajustes tras la implementación (D60, decidido el 02/12/2026)
+
+Respuesta a las dudas que implementación anotó el 01-02/12:
+
+1. **Heatmap y mapa del Perú con 5 tonos fijos.** Se reemplaza la escala continua por 5 escalones que saltan la franja media. Valores medidos por implementación (02/12): P = 12, 24, 36 con texto `text` y P = 90, 100 con texto `on-primary` (los provisionales 80 y 92 daban 3,85:1 y 4,93:1 en verde del tema claro; con 90 y 100 el mínimo de las 30 combinaciones es 4,72:1). El valor se asigna al escalón por quintiles de `n / max` (0 sigue siendo `surface-2` sin número). Todas las celdas deben quedar en **≥ 4,5:1 en ambos temas**; si algún escalón no llega, implementación lo afina y actualiza esta línea. La leyenda muestra los 5 escalones.
+2. **Filete `.panel-glow` solo en lo nuevo o clave**: red neuronal, recomendaciones nuevas y ruta asignada. Se quita de ventanas modales, avisos emergentes, certificados emitidos y anuncios de comunidad.
+3. **Favicon** con el mismo dibujo y la nueva paleta: fondo índigo `#3B3FB6`, trazo marfil `#F6F3EC` y un detalle en coral `#E4572E` (el que ocupaba el cian o el violeta). Es un solo archivo para ambos temas.
+4. **Pulsos de la red** con el token `cyan`: se acepta como se implementó.
+5. **Capa detrás de las ventanas modales** (`bg-black/60`): se acepta como se implementó.
+6. **Recorrido «Por turnos» como cuarta forma de ejecución**, junto a Todas · Paso a paso · Camino correcto:
+   - Recorre automáticamente una variable tras otra, **en orden de aporte** (de mayor a menor), con el mismo recorrido que «Camino correcto» para cada variable: sus neuronas se encienden capa por capa al llegarles la señal.
+   - Muestra un rótulo con la variable actual y su posición («Variable 3 de 7: participación»).
+   - Tiene botones de pausa/continuar y respeta `prefers-reduced-motion`: sin animación, muestra cada camino completo y avanza con «Siguiente».
+   - Al terminar con la última variable se detiene; no repite en bucle.
+   - La duración por variable es *provisional*: unos 3 s.
+   - Usa los datos reales del recorrido (D51-D53) y no inventa conexiones.
+
+## 6. Respuestas a las dudas tras D60 (D61, decidido el 02/12/2026)
+
+1. **Ruta elegida en Coordinación:** el borde `primary` se acepta.
+2. **Región del Perú con 0 %:** se pinta en el primer escalón (P = 12). Se acepta.
+3. **Escalón vacío en la leyenda del heatmap:** se rotula «—». Se acepta.
+4. **Logo:** usa el mismo `favicon.svg` con índigo, marfil y coral. Se acepta.
+5. **El factor principal siempre se dibuja.**
+   - Si el factor que más eleva el riesgo del estudiante no está entre las 7 entradas de mayor aporte del grupo, se agrega como **8.ª entrada**, con su camino real calculado por la API: sus neuronas y conexiones de salida principales, como en D53.
+   - Se elimina el respaldo que resaltaba otra entrada.
+   - «Camino correcto» y «Por turnos» empiezan por ese factor.
+   - El texto y el dibujo deben coincidir siempre (§1).
+   - Hace falta una prueba de API: el factor principal siempre está entre las entradas devueltas y tiene un camino hasta la salida.
+
 ## Dudas para diseño
 
 *(Implementación anota aquí lo que no pueda resolver con este documento.)*
-
-1. **Texto del heatmap (y del mapa del Perú).** La regla «texto `on-primary` cuando P > 55» da 2,6:1 en el tema claro (con P = 56, la mezcla de ciruela todavía es clara y el texto blanco casi no se ve). Por eso se implementó así: en cada celda se elige, entre `on-primary` y `text`, el que tenga **más contraste** con el color real de la celda (se lee del tema activo). Con eso, el peor caso es de unos 4:1 en la franja media (P ≈ 60-80 en claro y 58-68 en oscuro). **Ninguna pareja de dos colores de texto llega a 4,5:1 en toda la escala continua.** Para cumplir AA en todas las celdas, diseño tendría que elegir entre: (a) saltarse la franja media (p. ej., P en 15-45 y 80-90); (b) celdas con texto más grande o en negrita (umbral de 3:1 para texto grande); (c) aceptar unos 4:1 en las celdas medias, porque el número también está en el `title`.
-2. **Favicon.** `public/favicon.svg` sigue con la paleta antigua (fondo `#06152B`, cian y violeta). No está en la especificación. Se usa en la barra lateral y en el login. No se cambió.
-3. **Pulsos de la simulación de la red** (antes cian claro `#9fe8ff`). No están en la tabla. Se usó el token `cyan`.
-4. **`.panel-glow` en otros lugares.** Además de la red neuronal, se usa en ventanas modales, avisos emergentes, certificados emitidos, anuncios de comunidad, recomendaciones nuevas y la ruta asignada. En todos esos lugares ahora se ve el filete superior `primary`. En el login se quitó porque la especificación pide una tarjeta `panel`. ¿Se mantiene en los demás?
-5. **Fondo de las ventanas modales** (`bg-black/60`). Se mantuvo igual en ambos temas. No es un color de la paleta, sino una capa oscura para separar la ventana de la página.

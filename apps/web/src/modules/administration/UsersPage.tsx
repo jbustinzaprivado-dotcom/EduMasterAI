@@ -80,7 +80,7 @@ function UserDialog({ user, roles, orgs, onClose }: { user: UserRow | null; role
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="user-dialog-title">
-      <form onSubmit={submit} className="panel panel-glow flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto p-5">
+      <form onSubmit={submit} className="panel flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto p-5">
         <div className="flex items-center justify-between">
           <h2 id="user-dialog-title" className="text-base font-semibold">{user ? "Editar usuario" : "Nuevo usuario"}</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="text-muted hover:text-text"><X className="size-5" /></button>

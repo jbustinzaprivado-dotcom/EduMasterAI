@@ -286,7 +286,7 @@ function Toasts() {
   return (
     <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="panel panel-solid panel-glow pointer-events-auto flex gap-3 p-3">
+        <div key={t.id} className="panel panel-solid pointer-events-auto flex gap-3 p-3">
           <Bell className="mt-0.5 size-4 shrink-0 text-cyan" aria-hidden />
           <button className="min-w-0 flex-1 text-left" onClick={() => { dismiss(t.id); if (t.link) navigate(t.link); }}>
             <p className="text-sm font-medium">{t.title}</p>

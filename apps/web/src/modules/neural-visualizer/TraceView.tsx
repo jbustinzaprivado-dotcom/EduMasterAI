@@ -9,9 +9,9 @@ import type { Architecture } from "./NeuralNetwork";
 
 /**
  * Recorrido real de una predicción (D51) de un estudiante o del grupo de una oferta (D52).
- * Tres formas de ejecución (§4.10): "Todas" propaga todas las variables; "Paso a paso" avanza una capa por cada
- * clic; "Camino correcto" guía la señal desde la variable con mayor aporte real hasta la salida y pide contraste
- * docente. Los pulsos viajan solo por conexiones reales: su tamaño es cuánto aportaron y su color si suben (verde)
+ * Cuatro formas de ejecución (§4.10, D60): "Todas" propaga todas las variables; "Paso a paso" avanza una capa por
+ * cada clic; "Camino correcto" guía la señal desde la variable con mayor aporte real hasta la salida y pide contraste
+ * docente; "Por turnos" recorre una variable tras otra, en orden de aporte, con el mismo camino que "Camino correcto". Los pulsos viajan solo por conexiones reales: su tamaño es cuánto aportaron y su color si suben (verde)
  * o bajan (rosado) la activación del destino. Ningún modo inventa neuronas ni cambia el modelo publicado.
  */
 
@@ -82,8 +82,11 @@ const HOP_S = 0.9; // segundos que tarda la señal en pasar de una columna a la 
  */
 const COLUMN: Record<TraceLayer["id"], number> = { input: 0, projection: 1, temporal: 1, fusion: 2, heads: 3 };
 const LAST = 3;
-const MODES = [["all", "Todas"], ["step", "Paso a paso"], ["guided", "Camino correcto"]] as const;
-type Mode = "all" | "step" | "guided";
+const MODES = [["all", "Todas"], ["step", "Paso a paso"], ["guided", "Camino correcto"], ["turns", "Por turnos"]] as const;
+type Mode = (typeof MODES)[number][0];
+// "Por turnos" (D60): ~3 s por variable a 1× (3 saltos de columna) y una pausa breve antes de la siguiente.
+const TURN_HOP_S = 1;
+const TURN_HOLD_S = 0.6;
 
 /** Variables de features.py → etiqueta corta de trace.py, para guiarse por el factor real más influyente. */
 const FEATURE_NODE_LABEL: Record<string, string> = {
@@ -143,27 +146,39 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
   const [selected, setSelected] = useState<Selection>(null);
   const [playing, setPlaying] = useState(!reduced);
   const [speed, setSpeed] = useState(1);
-  // Tres formas de ejecución (§4.10): todas, una capa por clic y guiada por el factor real de mayor aporte.
+  // Formas de ejecución (§4.10, D60): todas, una capa por clic, guiada por el factor real de mayor aporte y por turnos.
   const [mode, setMode] = useState<Mode>("all");
   const [guidedVar, setGuidedVar] = useState<number | null>(null);
   // §4.10 "pesos permitidos": filtro real de conexiones por fuerza, nunca edición de pesos del modelo.
   const [minStrength, setMinStrength] = useState(0);
   // step = última columna encendida; t = avance hacia la siguiente (solo en ejecución automática).
-  const anim = useRef({ step: 0, t: 0 });
+  // turn = posición en el orden de "Por turnos"; hold = pausa tras completar el camino de una variable.
+  const anim = useRef({ step: 0, t: 0, turn: 0, hold: 0 });
   const [, setFrame] = useState(0);
   const redraw = () => setFrame((f) => (f + 1) % 1_000_000);
 
+  const nodeOfFeature = (feature: string) => feature === "recent_weeks"
+    ? inputs.find((n) => n.label.startsWith("Secuencia"))?.index
+    : inputs.find((n) => n.label === FEATURE_NODE_LABEL[feature])?.index;
   const guidedDefault = useMemo(() => {
     const factor = trace.factors[0];
     if (!factor) return inputs[0]?.index ?? null;
-    if (factor.feature === "recent_weeks") return inputs.find((n) => n.label.startsWith("Secuencia"))?.index ?? inputs[0]?.index ?? null;
-    const label = FEATURE_NODE_LABEL[factor.feature];
-    return inputs.find((n) => n.label === label)?.index ?? inputs[0]?.index ?? null;
-  }, [trace, inputs]);
+    return nodeOfFeature(factor.feature) ?? inputs[0]?.index ?? null;
+  }, [trace, inputs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Orden de "Por turnos": primero los factores reales en el orden de la API (prioridad en el curso = impacto × peso,
+  // el mismo que usa "Camino correcto"); luego el resto de variables por intensidad.
+  const turnOrder = useMemo(() => {
+    const byFactor = trace.factors.map((f) => nodeOfFeature(f.feature)).filter((i): i is number => i !== undefined);
+    const seen = new Set(byFactor);
+    const rest = [...inputs].filter((n) => !seen.has(n.index)).sort((a, b) => b.intensity - a.intensity).map((n) => n.index);
+    return [...new Set(byFactor), ...rest];
+  }, [trace, inputs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const turnCount = turnOrder.length;
 
   const replay = () => {
     const fromEnd = reduced && mode !== "step";
-    anim.current = { step: fromEnd ? last : 0, t: 0 };
+    anim.current = { step: fromEnd ? last : 0, t: 0, turn: 0, hold: 0 };
     setPlaying(!reduced && mode !== "step");
     redraw();
   };
@@ -172,8 +187,9 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
   useEffect(replay, [trace, reduced, mode, guidedVar]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stepMode = mode === "step";
-  const focusing = mode === "guided";
-  const hop = HOP_S * (focusing ? 1.5 : 1);
+  const turns = mode === "turns";
+  const focusing = mode === "guided" || turns;
+  const hop = turns ? TURN_HOP_S : HOP_S * (focusing ? 1.5 : 1);
   useEffect(() => {
     if (!playing || stepMode) return;
     let raf = 0;
@@ -182,15 +198,25 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
       const dt = Math.min(now - prev, 250) / 1000;
       prev = now;
       const a = anim.current;
+      if (a.step >= last) {
+        // Por turnos: tras una pausa breve pasa a la siguiente variable; con la última se detiene (no repite).
+        if (turns && a.turn < turnCount - 1) {
+          a.hold += dt * speed;
+          if (a.hold >= TURN_HOLD_S) { a.turn += 1; a.step = 0; a.t = 0; a.hold = 0; }
+          redraw();
+          raf = requestAnimationFrame(tick);
+          return;
+        }
+        a.step = last; redraw(); setPlaying(false); return;
+      }
       a.t += (dt * speed) / hop;
       if (a.t >= 1) { a.step += 1; a.t = 0; }
-      if (a.step >= last) { a.step = last; redraw(); setPlaying(false); return; }
       redraw();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, last, hop, stepMode]);
+  }, [playing, speed, last, hop, stepMode, turns, turnCount]);
 
   const advance = (delta: number) => {
     if (!stepMode) return;
@@ -200,8 +226,21 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
     redraw();
   };
 
-  const { step, t } = anim.current;
+  // Por turnos con movimiento reducido (o en pausa): cambia de variable mostrando su camino completo.
+  const goTurn = (delta: number) => {
+    const a = anim.current;
+    a.turn = Math.max(0, Math.min(turnCount - 1, a.turn + delta));
+    a.step = reduced ? last : 0;
+    a.t = 0;
+    a.hold = 0;
+    if (!reduced) setPlaying(true);
+    redraw();
+  };
+
+  const { step, t, turn } = anim.current;
   const done = step >= last;
+  // "Terminado" para los controles: en Por turnos solo cuando acabó la última variable.
+  const finished = done && (!turns || turn >= turnCount - 1);
   const layerIndex = useMemo(() => new Map(trace.layers.map((l) => [l.id as string, COLUMN[l.id]])), [trace]);
   const pos = useMemo(() => {
     const map = new Map<string, Point>();
@@ -246,7 +285,7 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
       return [n.index, { nodes, edges }] as const;
     }));
   }, [trace, inputs]);
-  const focusIndex = focusing ? guidedVar ?? guidedDefault : null;
+  const focusIndex = turns ? turnOrder[turn] ?? null : focusing ? guidedVar ?? guidedDefault : null;
   const focus = focusIndex !== null ? reach.get(focusIndex) ?? null : null;
   const focusNode = focusIndex !== null ? inputs.find((n) => n.index === focusIndex) ?? null : null;
 
@@ -314,13 +353,20 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
                 onClick={() => advance(1)} disabled={done} aria-label="Siguiente capa">Siguiente</Button>
               <Button variant="ghost" icon={RotateCcw} onClick={replay} className="px-2.5 py-1.5 text-xs" aria-label="Volver al inicio" />
             </>
+          ) : reduced && turns ? (
+            <>
+              <Button variant="ghost" icon={ChevronLeft} className="px-2.5 py-1.5 text-xs"
+                onClick={() => goTurn(-1)} disabled={turn === 0} aria-label="Variable anterior">Anterior</Button>
+              <Button variant="ghost" icon={ChevronRight} className="px-2.5 py-1.5 text-xs" data-testid="trace-turn-next"
+                onClick={() => goTurn(1)} disabled={turn >= turnCount - 1} aria-label="Siguiente variable">Siguiente</Button>
+            </>
           ) : reduced ? (
             <span className="text-[11px] text-muted">Vista completa (movimiento reducido)</span>
           ) : (
             <>
               <Button variant="ghost" icon={playing ? Pause : Play} className="px-2.5 py-1.5 text-xs"
-                onClick={() => (done ? replay() : setPlaying((v) => !v))}>
-                {playing ? "Pausar" : done ? "Repetir" : "Reanudar"}
+                data-testid="trace-play" onClick={() => (finished ? replay() : setPlaying((v) => !v))}>
+                {playing ? "Pausar" : finished ? "Repetir" : "Reanudar"}
               </Button>
               <Button variant="ghost" icon={RotateCcw} onClick={replay} className="px-2.5 py-1.5 text-xs" aria-label="Recorrer de nuevo" />
               <label className="sr-only" htmlFor="trace-speed">Velocidad</label>
@@ -360,6 +406,12 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
               </span>
             )}
           </>
+        )}
+        {turns && focusNode && (
+          <span data-testid="trace-turn-label" aria-live="polite" className="text-muted">
+            Variable {turn + 1} de {turnCount}: <span className="font-semibold text-text">{focusNode.label}</span>
+            {" "}({focusNode.value?.toFixed(2)}) · {pathSize} neuronas hasta la salida
+          </span>
         )}
         <label className="flex items-center gap-2 text-[11px] text-muted" htmlFor="trace-min-strength">
           Pesos permitidos

@@ -45,34 +45,3 @@ export function ThemeToggle({ className }: { className?: string }) {
     </button>
   );
 }
-
-// --- Texto legible sobre una mezcla de colores (heatmap y mapa del Perú, D59) ---
-
-type Rgb = [number, number, number];
-
-function readToken(name: string): Rgb {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(`--t-${name}`).trim().replace("#", "");
-  if (v.length !== 6) return [128, 128, 128];
-  return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16)) as Rgb;
-}
-
-function luminance([r, g, b]: Rgb) {
-  const f = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-}
-
-const ratio = (a: Rgb, b: Rgb) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x! + 0.05) / (y! + 0.05); };
-
-/**
- * Devuelve una función que, para `color-mix(tone P%, base)`, elige entre `on-primary` y `text` el de mayor contraste.
- * Lee los valores reales del tema activo, así que sigue funcionando si se afina la paleta.
- */
-export function useContrastText() {
-  const { theme } = useTheme();
-  return useCallback((tone: string, base: string, p: number) => {
-    const a = readToken(tone);
-    const b = readToken(base);
-    const mixed = a.map((c, i) => Math.round(c * (p / 100) + b[i]! * (1 - p / 100))) as Rgb;
-    return ratio(readToken("on-primary"), mixed) > ratio(readToken("text"), mixed) ? "var(--color-on-primary)" : "var(--color-text)";
-  }, [theme]); // se recalcula al cambiar de tema
-}

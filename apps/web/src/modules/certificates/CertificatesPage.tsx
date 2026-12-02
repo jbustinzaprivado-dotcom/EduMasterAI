@@ -46,7 +46,7 @@ function CertificateCard({ c, canRevoke }: { c: Certificate; canRevoke: boolean 
     onError: (e) => setError(e instanceof ApiError ? e.message : "Error"),
   });
   return (
-    <article className={`panel flex flex-col gap-2 p-4 ${c.status === "emitido" ? "panel-glow" : "opacity-70"}`}>
+    <article className={`panel flex flex-col gap-2 p-4 ${c.status === "emitido" ? "" : "opacity-70"}`}>
       <div className="flex items-center justify-between gap-2">
         <Award className="size-6 text-cyan" aria-hidden />
         <Badge tone={c.status === "emitido" ? "teal" : "danger"}>{c.status}</Badge>
@@ -154,7 +154,7 @@ export function VerifyPage() {
           <div className="panel flex items-center gap-3 p-5 text-sm"><ShieldAlert className="size-6 text-danger" /> No existe un certificado con ese código.</div>
         )}
         {v && (
-          <div className={`panel p-5 ${v.valid ? "panel-glow" : ""}`}>
+          <div className="panel p-5">
             <div className="mb-3 flex items-center gap-2">
               {v.valid ? <ShieldCheck className="size-7 text-teal" /> : <ShieldAlert className="size-7 text-danger" />}
               <p className="text-lg font-semibold">{v.valid ? "Certificado válido" : "Certificado ANULADO"}</p>

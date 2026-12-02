@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useContrastText } from "../../lib/theme";
+import { heatColors, heatStep, HEAT_STEPS } from "../../lib/heatSteps";
 
 /**
  * Mapa de mosaicos (cartograma) del Perú: cada departamento es un cuadrado ubicado según su posición aproximada.
@@ -26,15 +26,13 @@ export interface RegionValue {
   completion_rate: number;
 }
 
-// Escala secuencial (D59): primary mezclado con surface-2 según el progreso promedio (0-100 % → 15-90 %).
-const share = (p: number) => Math.round(15 + 75 * Math.max(0, Math.min(1, p)));
-function color(p: number): string {
-  return `color-mix(in srgb, var(--color-primary) ${share(p)}%, var(--color-surface-2))`;
-}
+// 5 tonos fijos (D60): primary sobre surface-2 por quintiles del progreso promedio; todos con contraste AA.
+// Un progreso de 0 % con datos cae en el primer escalón para no confundirse con «sin datos».
+const tile = (p: number) => heatColors(Math.max(0, heatStep(p, 1)), "primary", "surface-2");
+const LEGEND = ["0-20 %", "21-40 %", "41-60 %", "61-80 %", "81-100 %"];
 
 export function PeruTileMap({ data }: { data: RegionValue[] }) {
   const [hover, setHover] = useState<string | null>(null);
-  const textOn = useContrastText();
   const byRegion = new Map(data.map((d) => [d.region, d]));
   const size = 34;
   const gap = 4;
@@ -49,18 +47,25 @@ export function PeruTileMap({ data }: { data: RegionValue[] }) {
           return (
             <g key={name} onMouseEnter={() => setHover(name)} onMouseLeave={() => setHover(null)}>
               <rect x={c * (size + gap)} y={r * (size + gap)} width={size} height={size} rx={6}
-                fill={d ? color(d.avg_progress) : "var(--color-surface-2)"} stroke={hover === name ? "var(--color-text)" : "var(--color-line)"}
+                fill={d ? tile(d.avg_progress).background : "var(--color-surface-2)"} stroke={hover === name ? "var(--color-text)" : "var(--color-line)"}
                 strokeWidth={hover === name ? 1.5 : 1} />
               <text x={c * (size + gap) + size / 2} y={r * (size + gap) + size / 2 + 3.5} textAnchor="middle" fontSize={9}
-                fill={d ? textOn("primary", "surface-2", share(d.avg_progress)) : "var(--color-muted)"} fontWeight={d ? 700 : 500}>{ABBR[name]}</text>
+                fill={d ? tile(d.avg_progress).color : "var(--color-muted)"} fontWeight={d ? 700 : 500}>{ABBR[name]}</text>
               <title>{d ? `${name}: ${d.students} estudiantes · progreso ${Math.round(d.avg_progress * 100)} %` : `${name}: sin datos o grupo < 3`}</title>
             </g>
           );
         })}
       </svg>
       <div className="w-full text-xs">
-        <div className="mb-2 h-1.5 w-full rounded-full" style={{ background: `linear-gradient(90deg, ${color(0)}, ${color(1)})` }} />
-        <div className="mb-3 flex justify-between text-muted"><span>0 %</span><span>progreso promedio</span><span>100 %</span></div>
+        <p className="mb-1 text-center text-muted">Progreso promedio</p>
+        <div className="mb-3 grid grid-cols-5 gap-1 text-center text-[10px] text-muted" data-testid="map-legend">
+          {HEAT_STEPS.map((_, k) => (
+            <span key={k} className="flex flex-col items-center gap-0.5">
+              <span className="h-2 w-full rounded-sm border border-line" style={{ background: heatColors(k, "primary", "surface-2").background }} />
+              {LEGEND[k]}
+            </span>
+          ))}
+        </div>
         {active ? (
           <p className="mb-2 text-sm"><b>{active.region}</b> · {active.students} estudiantes · {Math.round(active.avg_progress * 100)} % de progreso · {Math.round(active.completion_rate * 100)} % completaron</p>
         ) : null}

@@ -69,7 +69,7 @@ export function NeuralPage() {
         <div className={tracing ? "flex flex-col gap-4" : "grid gap-4 lg:grid-cols-[1fr_300px]"}>
           <Panel glow title={tracing ? `${arch.data.model_name} · recorrido real` : arch.data.model_name}
             subtitle={tracing
-              ? "Recorre la red con datos reales: todas las variables, paso a paso o camino guiado; siempre con contraste docente."
+              ? "Recorre la red con datos reales: todas las variables, paso a paso, camino guiado o por turnos; siempre con contraste docente."
               : canTrace && published
                 ? `${arch.data.note} Elige una oferta y un estudiante (o todos) para ver el recorrido real.`
                 : arch.data.note}

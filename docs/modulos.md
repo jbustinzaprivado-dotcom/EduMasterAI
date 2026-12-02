@@ -467,8 +467,11 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
   ajenas; una captura cuadro a cuadro de 26 recorridos (escritorio y celular) lo midió en cero.
 - **Formas de ejecución (§4.10; reemplazan los modos de D53 desde el 01/12):** «Todas» propaga todas las
   variables; «Paso a paso» avanza una capa por clic; «Camino correcto» sigue la ruta desde la variable con mayor
-  aporte real (o la que se elija) hasta la cabeza C y pide contrastarla con el seguimiento docente (§9.3). El
-  control «Pesos permitidos» oculta conexiones débiles de la vista; no edita el modelo.
+  aporte real (o la que se elija) hasta la cabeza C y pide contrastarla con el seguimiento docente (§9.3).
+  «Por turnos» (D60) recorre una variable tras otra en orden de aporte (primero los factores reales por su
+  prioridad en el curso, como «Camino correcto»; luego el resto por intensidad), ~3 s por variable con el mismo
+  camino que «Camino correcto»; muestra «Variable 3 de 8: …», se pausa y se detiene en la última. Con movimiento reducido muestra cada camino completo y avanza con «Siguiente».
+  El control «Pesos permitidos» oculta conexiones débiles de la vista; no edita el modelo.
 - La API repite la propagación hacia delante con los datos actuales y guarda la activación de cada capa. La
   probabilidad final es la misma que da el modelo publicado (una prueba lo verifica).
 - Como no caben 24 + 24 + 32 neuronas, se muestran **las que más aportaron**, de la salida hacia atrás: las 5 de

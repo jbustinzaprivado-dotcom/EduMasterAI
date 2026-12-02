@@ -299,7 +299,7 @@ function StaffView() {
       {paths.data?.length === 0 && <EmptyState icon={Route} title="Sin rutas" description="Crea la primera ruta de la institución." />}
       <div className="grid gap-3 md:grid-cols-2">
         {paths.data?.map((p) => (
-          <article key={p.id} className={cx("panel flex cursor-pointer flex-col gap-2 p-4", current?.id === p.id && "panel-glow")} onClick={() => setSelected(p.id)}>
+          <article key={p.id} className={cx("panel flex cursor-pointer flex-col gap-2 p-4", current?.id === p.id && "border-primary")} onClick={() => setSelected(p.id)}>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[11px] font-medium text-cyan">{p.code} · v{p.version}</p>
               <Badge tone={p.status === "published" ? "teal" : p.status === "draft" ? "warning" : "muted"}>{STATUS_LABEL[p.status]}</Badge>

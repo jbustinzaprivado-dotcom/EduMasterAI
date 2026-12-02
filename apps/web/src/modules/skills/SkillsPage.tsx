@@ -6,7 +6,7 @@ import { Button, cx, EmptyState, ErrorState, PageHeader, Panel, Skeleton, Tabs }
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { formatDateTime } from "../../lib/format";
-import { useContrastText } from "../../lib/theme";
+import { heatColors, heatRanges, heatStep, HEAT_STEPS } from "../../lib/heatSteps";
 import type { Offering, RosterRow } from "../courses/api";
 
 export const LEVELS = ["principiante", "elemental", "intermedio", "avanzado", "experto"];
@@ -36,17 +36,36 @@ export function LevelDots({ level, validated }: { level: number | null; validate
 const LEVEL_ABBR: Record<string, string> = { principiante: "P", elemental: "E", intermedio: "I", avanzado: "A", experto: "X" };
 export const COMPACT_SKILLS = 6;
 
-/** Celda del heatmap (D59): intensidad con color-mix sobre surface, P = 15-90 %. El texto es el de mayor contraste. */
-function heatStyle(n: number, max: number, mode: "estimated" | "validated", textOn: ReturnType<typeof useContrastText>) {
-  if (!n) return { background: "var(--color-surface-2)", color: "var(--color-text)" };
-  const p = Math.round(15 + 75 * (n / max));
-  const tone = mode === "validated" ? "teal" : "violet";
-  return { background: `color-mix(in srgb, var(--color-${tone}) ${p}%, var(--color-surface))`, color: textOn(tone, "surface", p) };
+const heatTone = (mode: "estimated" | "validated") => (mode === "validated" ? "teal" : "violet");
+
+/** Celda del heatmap (D60): 5 tonos fijos por quintiles de n / max, todos con contraste AA en ambos temas. */
+function heatStyle(n: number, max: number, mode: "estimated" | "validated") {
+  const step = heatStep(n, max);
+  if (step < 0) return { background: "var(--color-surface-2)", color: "var(--color-text)" };
+  return heatColors(step, heatTone(mode), "surface");
+}
+
+/** Leyenda con los 5 escalones y cuántos estudiantes cubre cada uno (D60). */
+function HeatLegend({ max, mode }: { max: number; mode: "estimated" | "validated" }) {
+  const ranges = heatRanges(max);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted" data-testid="heat-legend">
+      <span>Estudiantes:</span>
+      {HEAT_STEPS.map((_, k) => {
+        const r = ranges[k];
+        return (
+          <span key={k} className="inline-flex items-center gap-1">
+            <span className="inline-block size-3 rounded-sm border border-line" style={{ background: heatColors(k, heatTone(mode), "surface").background }} />
+            {r ? (r[0] === r[1] ? r[0] : `${r[0]}-${r[1]}`) : "—"}
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
 export function HeatmapTable({ data, mode, compact }: { data: Heatmap; mode: "estimated" | "validated"; compact?: boolean }) {
   const max = Math.max(1, ...data.rows.flatMap((r) => r[mode]));
-  const textOn = useContrastText();
   if (compact) {
     // Variante del Resumen (D58): sin desplazamiento horizontal, 6 competencias con más estudiantes con evidencia.
     const total = (r: Heatmap["rows"][number]) => r[mode].reduce((a, n) => a + n, 0);
@@ -69,14 +88,15 @@ export function HeatmapTable({ data, mode, compact }: { data: Heatmap; mode: "es
               <tr key={r.skill_id}>
                 <td className="truncate pr-1 text-xs font-medium" title={`${r.name} (${r.code})`}>{r.name}</td>
                 {r[mode].map((n, i) => (
-                  <td key={i} className="h-7 rounded text-center text-xs font-semibold" style={heatStyle(n, max, mode, textOn)}
+                  <td key={i} className="h-7 rounded text-center text-xs font-semibold" style={heatStyle(n, max, mode)}
                     title={`${r.name} · ${data.levels[i]}: ${n} estudiante(s)`}>{n || ""}</td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="mt-1.5 truncate text-[11px] text-muted" title="P principiante · E elemental · I intermedio · A avanzado · X experto">
+        <HeatLegend max={max} mode={mode} />
+        <p className="mt-1 truncate text-[11px] text-muted" title="P principiante · E elemental · I intermedio · A avanzado · X experto">
           P principiante · E elemental · I intermedio · A avanzado · X experto
         </p>
         {rest > 0 && <Link to="/habilidades" className="mt-1 inline-block text-xs text-cyan hover:underline">+{rest} más en Habilidades</Link>}
@@ -94,13 +114,14 @@ export function HeatmapTable({ data, mode, compact }: { data: Heatmap; mode: "es
             <tr key={r.skill_id}>
               <td className="pr-2 text-xs"><span className="font-medium">{r.name}</span> <span className="text-muted">{r.code}</span></td>
               {r[mode].map((n, i) => (
-                <td key={i} className="h-9 rounded-md text-center text-xs font-semibold" style={heatStyle(n, max, mode, textOn)}
+                <td key={i} className="h-9 rounded-md text-center text-xs font-semibold" style={heatStyle(n, max, mode)}
                   title={`${r.name} · ${data.levels[i]}: ${n} estudiante(s)`}>{n || ""}</td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
+      <HeatLegend max={max} mode={mode} />
     </div>
   );
 }

@@ -74,7 +74,7 @@ export function ForcedPasswordPage() {
   const { user, signOut } = useAuth();
   return (
     <div className="flex min-h-full items-center justify-center px-4 py-10">
-      <div className="panel panel-glow w-full max-w-md p-6">
+      <div className="panel w-full max-w-md p-6">
         <h1 className="text-lg font-semibold">Elige tu nueva contraseña</h1>
         <p className="mb-4 text-sm text-muted">Hola, {user?.full_name.split(" ")[0]}. Iniciaste sesión con una contraseña temporal: por seguridad debes cambiarla antes de continuar.</p>
         <ChangePasswordForm forced />

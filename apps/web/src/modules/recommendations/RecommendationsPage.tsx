@@ -338,7 +338,7 @@ export function TutorPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="IA Tutor" description="Elige un curso y pregunta qué hacer ahora. El tutor revisa tu avance, entregas y notas." />
-      <Panel glow>
+      <Panel>
         <div className="flex items-start gap-3">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary"><Bot className="size-5" /></div>
           <div className="flex-1">
