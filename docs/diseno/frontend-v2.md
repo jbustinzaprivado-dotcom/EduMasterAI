@@ -137,8 +137,16 @@ Respuesta a las dudas que implementación anotó el 01-02/12:
 - **Marca de la 8.ª entrada.** La entrada agregada por D61 lleva un **anillo `accent`** (coral) alrededor del nodo y el rótulo «factor principal» bajo el nombre de la variable. El panel de la neurona conserva su texto actual.
 - Prueba: una E2E o unitaria comprueba que, con valor 0, el tramo existe, es discontinuo y no se oculta al subir «Pesos permitidos».
 
+## 8. Página Evaluaciones agrupada por curso (D63, decidido por el usuario el 02/12/2026)
+
+Resuelve la duda 1. Se combinan las opciones (a) y (b):
+- Una sección por oferta (curso · cohorte), en orden alfabético, con sus evaluaciones ordenadas por fecha límite. La fila ya no repite el curso.
+- El encabezado de cada sección dice cuántas evaluaciones tiene, cuántas faltan por entregar (estudiante) y cuántas entregas faltan por calificar (docente), en color de aviso.
+- Arriba, el selector «Curso» con «Todos (N cursos)» por defecto. Solo aparece si hay más de un curso.
+- Reglas en `lib/assessmentGroups.ts`, con prueba unitaria y E2E.
+
 ## Dudas para diseño
 
 *(Implementación anota aquí lo que no pueda resolver con este documento.)*
 
-1. **Página Evaluaciones: una sola lista de todos los cursos** (planteada por el usuario el 02-12). `AssessmentsPage` muestra en un solo panel las evaluaciones de todos los cursos visibles, ordenadas solo por fecha límite (`due_at`). Cada fila dice curso · cohorte · tipo · peso · vence. No hay agrupación, filtro ni búsqueda por curso, y con varios cursos la lista se ve desordenada. Afecta a los tres roles: el estudiante (sus entregas y notas), el docente (entregas por calificar) y la gestión. Está fuera del alcance de D57-D62. Opciones: (a) agrupar por curso, con un encabezado por oferta y sus evaluaciones por fecha; (b) un selector o pestañas de curso arriba, con «Todos» por defecto; (c) separar «Pendientes / Vencidas / Calificadas» (para el estudiante) o «Por calificar» (para el docente) y dentro ordenar por curso; (d) dejarlo como está. ¿Cuál se implementa?
+*(Sin dudas abiertas: la duda de la página Evaluaciones se resolvió en D63.)*

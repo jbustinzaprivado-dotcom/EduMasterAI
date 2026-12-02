@@ -21,7 +21,8 @@ test("la nota del docente le llega en vivo a la estudiante (§4.6, §10.3)", asy
   const doc = await docCtx.newPage();
   await login(doc, "ANDINO", "docente@andino.demo");
   await doc.goto("/evaluaciones");
-  await doc.locator("li").filter({ hasText: "Examen final" }).filter({ hasText: "Fundamentos de Python" })
+  // D63: cada curso es una sección con su encabezado; la evaluación se busca dentro de la de Python.
+  await doc.getByRole("region", { name: /Fundamentos de Python/ }).locator("li").filter({ hasText: "Examen final" })
     .getByRole("button", { name: "Calificar" }).click();
   const attempt = doc.locator("li").filter({ hasText: "Valeria Mendoza" });
   await attempt.getByLabel("Nota de Valeria Mendoza").fill("17");
@@ -50,4 +51,23 @@ test("el docente ve la lista con progreso y crea un anuncio en la comunidad", as
   await page.getByLabel("Mensaje").fill("Nos vemos a las 7 p. m. para repasar funciones.");
   await page.getByRole("button", { name: "Publicar" }).click();
   await expect(page.getByText("Repaso del jueves")).toBeVisible();
+});
+
+test("evaluaciones agrupadas por curso con selector «Todos» (D63)", async ({ page }) => {
+  await login(page, "ANDINO", "docente@andino.demo");
+  await page.goto("/evaluaciones");
+  const groups = page.getByTestId("assessment-group");
+  await expect(groups.first()).toBeVisible();
+  const total = await groups.count();
+  expect(total).toBeGreaterThan(1);
+  const select = page.getByLabel("Curso");
+  await expect(select).toHaveValue("todos");
+  const python = page.getByRole("region", { name: /Fundamentos de Python/ });
+  await expect(python.getByText("Examen final")).toBeVisible();
+  // Elegir un curso deja solo su sección; «Todos» vuelve a mostrarlas todas.
+  await select.selectOption({ label: await select.locator("option").filter({ hasText: "Fundamentos de Python" }).first().innerText() });
+  await expect(groups).toHaveCount(1);
+  await expect(python).toBeVisible();
+  await select.selectOption("todos");
+  await expect(groups).toHaveCount(total);
 });

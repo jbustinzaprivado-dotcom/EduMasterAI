@@ -170,6 +170,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 - La entrega fuera de plazo queda marcada como tardía.
 - La nota usa la escala 0–20. Cuenta el mejor intento calificado y el promedio se pondera por peso (D18).
 - Al calificar, el estudiante recibe el aviso **en vivo** (módulo 9).
+- La página Evaluaciones agrupa por curso (D63): una sección por oferta (curso · cohorte, en orden alfabético) con sus evaluaciones por fecha límite, y un selector «Curso» con «Todos» por defecto. Cada encabezado cuenta las evaluaciones, las **por entregar** (estudiante) y las entregas **por calificar** (docente).
 
 **Código.** `academic/router.py` (assessments, submissions, attempts). En la web: `modules/courses` y la página Evaluaciones.
 
@@ -178,6 +179,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 | Decisión | Alternativas | Por qué |
 |---|---|---|
 | **Escala vigesimal (0–20)** (D18) | 0–100 | Es la escala usual en Perú. El máximo es configurable por evaluación. |
+| **Agrupar por curso con selector** (D63) | Lista única por fecha; pestañas; separar por estado | Con varios cursos la lista única se veía desordenada. Agrupar mantiene el orden por fecha dentro de cada curso y el selector deja ver uno solo. |
 | **Nota oficial separada de la IA** (§4.6) | Que la IA califique | Una nota decide cosas de la persona. La IA solo estima y apoya; la nota la pone una persona. |
 
 ---

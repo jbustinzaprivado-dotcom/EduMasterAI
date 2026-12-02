@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck, Plus, Send, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Badge, Button, EmptyState, ErrorState, PageHeader, Panel, Skeleton, cx } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
+import { groupByOffering } from "../../lib/assessmentGroups";
 import { useAuth } from "../../lib/auth";
 import { formatDateTime } from "../../lib/format";
 import { KIND_LABEL, type Assessment, type Attempt, type Offering } from "./api";
@@ -149,51 +150,81 @@ function NewAssessmentDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+function AssessmentRow({ a, onSubmit, onGrade }: { a: Assessment; onSubmit: () => void; onGrade: () => void }) {
+  const status = studentStatus(a);
+  const open = new Date(a.due_at) > new Date() || (a.mine?.attempts ?? 0) === 0;
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-3">
+      <ClipboardCheck className="size-5 shrink-0 text-violet" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{a.title}</p>
+        <p className="text-xs text-muted">{KIND_LABEL[a.kind]} · peso {Math.round(a.weight * 100)} % · vence {formatDateTime(a.due_at)}</p>
+      </div>
+      {a.mine && <Badge tone={status.tone}>{status.label}</Badge>}
+      {a.mine && a.mine.attempts < a.max_attempts && open && (
+        <Button variant="ghost" icon={Send} className="px-2.5 py-1.5 text-xs" onClick={onSubmit}>Entregar</Button>
+      )}
+      {a.can_manage && (
+        <>
+          <span className={cx("text-xs", a.graded === a.submissions ? "text-muted" : "text-warning")}>
+            {a.submissions} entregas · {a.graded} calificadas
+          </span>
+          <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={onGrade}>Calificar</Button>
+        </>
+      )}
+    </li>
+  );
+}
+
 export function AssessmentsPage() {
   const { can } = useAuth();
   const assessments = useQuery({ queryKey: ["assessments"], queryFn: () => api<Assessment[]>("/assessments") });
   const [grading, setGrading] = useState<Assessment | null>(null);
   const [submitting, setSubmitting] = useState<Assessment | null>(null);
   const [creating, setCreating] = useState(false);
+  const [offering, setOffering] = useState("todos");
   const student = can("learning") && !can("course.read.all");
+  // D63: una sección por curso · cohorte (orden alfabético) y, dentro, por fecha límite; el selector filtra un curso.
+  const groups = useMemo(() => groupByOffering(assessments.data ?? []), [assessments.data]);
+  const shown = offering === "todos" ? groups : groups.filter((g) => g.offeringId === offering);
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Evaluaciones"
-        description={student ? "Tus entregas y notas oficiales." : "Entregas por evaluación. La nota oficial la registra el docente; la IA nunca califica (§4.6)."}
+        description={student ? "Tus entregas y notas oficiales, por curso." : "Entregas por evaluación, agrupadas por curso. La nota oficial la registra el docente; la IA nunca califica (§4.6)."}
         actions={can("assessment.manage") && <Button icon={Plus} onClick={() => setCreating(true)}>Nueva evaluación</Button>} />
-      <Panel>
-        {assessments.isPending && <Skeleton className="h-64" />}
-        {assessments.isError && <ErrorState error={assessments.error} onRetry={() => assessments.refetch()} />}
-        {assessments.data?.length === 0 && <EmptyState icon={ClipboardCheck} title="Sin evaluaciones" description="No hay evaluaciones en tus cursos." />}
-        <ul className="divide-y divide-line">
-          {assessments.data?.map((a) => {
-            const status = studentStatus(a);
-            const open = new Date(a.due_at) > new Date() || (a.mine?.attempts ?? 0) === 0;
-            return (
-              <li key={a.id} className="flex flex-wrap items-center gap-3 py-3">
-                <ClipboardCheck className="size-5 shrink-0 text-violet" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{a.title}</p>
-                  <p className="text-xs text-muted">{a.course_title} · {a.cohort} · {KIND_LABEL[a.kind]} · peso {Math.round(a.weight * 100)} % · vence {formatDateTime(a.due_at)}</p>
-                </div>
-                {a.mine && <Badge tone={status.tone}>{status.label}</Badge>}
-                {a.mine && a.mine.attempts < a.max_attempts && open && (
-                  <Button variant="ghost" icon={Send} className="px-2.5 py-1.5 text-xs" onClick={() => setSubmitting(a)}>Entregar</Button>
-                )}
-                {a.can_manage && (
-                  <>
-                    <span className={cx("text-xs", a.graded === a.submissions ? "text-muted" : "text-warning")}>
-                      {a.submissions} entregas · {a.graded} calificadas
-                    </span>
-                    <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => setGrading(a)}>Calificar</Button>
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </Panel>
+      {groups.length > 1 && (
+        <div className="mb-4 flex items-center gap-2">
+          <label className="label mb-0" htmlFor="as-course">Curso</label>
+          <select id="as-course" className="field w-auto min-w-64" value={offering} onChange={(e) => setOffering(e.target.value)}>
+            <option value="todos">Todos ({groups.length} cursos)</option>
+            {groups.map((g) => <option key={g.offeringId} value={g.offeringId}>{g.courseTitle} · {g.cohort}</option>)}
+          </select>
+        </div>
+      )}
+      {assessments.isPending && <Panel><Skeleton className="h-64" /></Panel>}
+      {assessments.isError && <Panel><ErrorState error={assessments.error} onRetry={() => assessments.refetch()} /></Panel>}
+      {assessments.data?.length === 0 && <Panel><EmptyState icon={ClipboardCheck} title="Sin evaluaciones" description="No hay evaluaciones en tus cursos." /></Panel>}
+      <div className="flex flex-col gap-4">
+        {shown.map((g) => {
+          const headingId = `as-group-${g.offeringId}`;
+          return (
+            <section key={g.offeringId} aria-labelledby={headingId} data-testid="assessment-group" className="panel p-4">
+              <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2">
+                <h2 id={headingId} className="font-semibold">{g.courseTitle} <span className="text-sm font-normal text-muted">· {g.cohort}</span></h2>
+                <p className="text-xs text-muted">
+                  {g.items.length} {g.items.length === 1 ? "evaluación" : "evaluaciones"}
+                  {student && g.pending > 0 && <> · <span className="text-warning">{g.pending} por entregar</span></>}
+                  {g.toGrade > 0 && <> · <span className="text-warning">{g.toGrade} por calificar</span></>}
+                </p>
+              </header>
+              <ul className="divide-y divide-line">
+                {g.items.map((a) => <AssessmentRow key={a.id} a={a} onSubmit={() => setSubmitting(a)} onGrade={() => setGrading(a)} />)}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
       {grading && <GradePanel assessment={grading} onClose={() => setGrading(null)} />}
       {submitting && <SubmitDialog assessment={submitting} onClose={() => setSubmitting(null)} />}
       {creating && <NewAssessmentDialog onClose={() => setCreating(false)} />}
