@@ -17,3 +17,15 @@ export async function logout(page: Page) {
   await page.getByRole("button", { name: "Cerrar sesión" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+/** Modelos de IA: el candidato está en la vista «Candidatos»; se abre su ficha, se aprueba y se vuelve a «Publicado». */
+export async function approveCandidateModel(page: Page) {
+  await page.getByTestId("model-view-candidates").click();
+  await page.getByRole("button", { name: /Ver ficha/ }).first().click();
+  await expect(page.getByText("Candidato · requiere aprobación")).toBeVisible();
+  await page.getByRole("button", { name: "Aprobar publicación" }).click();
+  await page.getByRole("button", { name: "Sí, aprobar" }).click();
+  await expect(page.getByTestId("model-view-active")).toContainText("(1)", { timeout: 20_000 }); // la lista se actualiza al terminar de cargar el catálogo DEMO
+  await page.getByTestId("model-view-active").click();
+  await expect(page.getByText("Publicado en tu institución")).toBeVisible();
+}

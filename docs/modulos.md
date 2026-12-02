@@ -380,6 +380,12 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 3. **Alertas.** El docente ve el riesgo de sus estudiantes con los **factores que lo explican** y lo marca como atendido o descartado, siempre con una nota.
 4. **El estudiante no ve su propio puntaje** (D22), para no etiquetarlo.
 5. **Vuelta atrás** (D44): **Retirar** el modelo exige un motivo y queda auditado. Desde ese momento no salen alertas nuevas, el historial se conserva y la red vuelve al estado "Diseño".
+6. **Datasets y entrenamiento desde la web** (integrado el 01/12 desde la copia del 30/11). La página Modelos de IA separa **Publicado** y **Candidatos** y trae un asistente de 4 pasos (Origen → Validar → Entrenar → Aprobar):
+   - **Origen:** el catálogo DEMO (6 versiones v1…v6 con semilla, ficha y SHA-256) o una **ficha importada** (`.datasheet.json` y sus filas, con el esquema validado y la huella verificada). Importar no publica nada.
+   - **Entrenar:** la API entrena un baseline logístico con NumPy (`ml/training.py`, `ml/gru_train.py`) y lo registra como **versión candidata** con sus métricas. Nunca publica: sigue haciendo falta la aprobación humana.
+   - **Plantillas por nivel y política de riesgo por curso** (`ml/templates.py`), visibles para el docente; no cambian la predicción.
+   - Permisos nuevos `dataset.import` y `dataset.template.manage`. Migraciones 0011-0013.
+   - La red dibuja la topología **del modelo en uso** (un baseline logístico no se dibuja como la GRU) y los estados que la interfaz distingue los envía la API.
 
 **Código.** `ml/service.py`, `ml/router.py`. En la web: `modules/ml/ModelsPage.tsx` y la vista de riesgo de la oferta.
 
@@ -459,9 +465,10 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 - **Topología real (D53):** la rama tabular y el bloque temporal son paralelos, así que se dibujan en la misma
   columna (tabular arriba, temporal abajo) y la señal llega a ambas a la vez. Ninguna conexión cruza neuronas
   ajenas; una captura cuadro a cuadro de 26 recorridos (escritorio y celular) lo midió en cero.
-- **Por variable (D53):** «Por turnos» recorre las variables una tras otra y «Variable específica» muestra solo el
-  camino de una. Las neuronas de cada capa se encienden una por una al llegarles la señal de esa variable, y el
-  texto dice por cuántas neuronas pasa hasta la salida (o que aporta muy poco si su valor es casi 0).
+- **Formas de ejecución (§4.10; reemplazan los modos de D53 desde el 01/12):** «Todas» propaga todas las
+  variables; «Paso a paso» avanza una capa por clic; «Camino correcto» sigue la ruta desde la variable con mayor
+  aporte real (o la que se elija) hasta la cabeza C y pide contrastarla con el seguimiento docente (§9.3). El
+  control «Pesos permitidos» oculta conexiones débiles de la vista; no edita el modelo.
 - La API repite la propagación hacia delante con los datos actuales y guarda la activación de cada capa. La
   probabilidad final es la misma que da el modelo publicado (una prueba lo verifica).
 - Como no caben 24 + 24 + 32 neuronas, se muestran **las que más aportaron**, de la salida hacia atrás: las 5 de
@@ -547,7 +554,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 
 | Nivel | Qué cubre | Herramienta |
 |---|---|---|
-| API (98 pruebas) | Reglas de negocio, permisos, aislamiento, IA, seguridad, respaldo | pytest, sobre SQLite y PostgreSQL |
+| API (104 pruebas) | Reglas de negocio, permisos, aislamiento, IA, seguridad, respaldo | pytest, sobre SQLite y PostgreSQL |
 | ML | Sin fuga de datos, etiqueta correcta, NumPy = PyTorch | pytest |
 | Web (8 pruebas) | Componentes y formato seguro del texto | Vitest |
 | E2E (27 recorridos) | La web real en un navegador: login, permisos, accesibilidad (axe), móvil, notas en vivo entre dos navegadores, IA, recorrido de la red, certificados, analítica, operación y rollback | Playwright (D35) |

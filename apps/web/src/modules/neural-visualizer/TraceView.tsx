@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { Badge, Button, ErrorState, Skeleton, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
@@ -8,9 +9,10 @@ import type { Architecture } from "./NeuralNetwork";
 
 /**
  * Recorrido real de una predicción (D51) de un estudiante o del grupo de una oferta (D52).
- * La animación es la propagación hacia delante con valores reales: los pulsos viajan solo por las conexiones que
- * existen en la red, capa por capa; su tamaño es cuánto aportaron y su color si suben (verde) o bajan (rosado) la
- * activación del destino. Cada neurona se enciende al llegarle la señal, con brillo según su activación real.
+ * Tres formas de ejecución (§4.10): "Todas" propaga todas las variables; "Paso a paso" avanza una capa por cada
+ * clic; "Camino correcto" guía la señal desde la variable con mayor aporte real hasta la salida y pide contraste
+ * docente. Los pulsos viajan solo por conexiones reales: su tamaño es cuánto aportaron y su color si suben (verde)
+ * o bajan (rosado) la activación del destino. Ningún modo inventa neuronas ni cambia el modelo publicado.
  */
 
 interface TraceNode {
@@ -80,7 +82,22 @@ const HOP_S = 0.9; // segundos que tarda la señal en pasar de una columna a la 
  */
 const COLUMN: Record<TraceLayer["id"], number> = { input: 0, projection: 1, temporal: 1, fusion: 2, heads: 3 };
 const LAST = 3;
-const MODES = [["all", "Todas las variables"], ["turns", "Por turnos"]] as const;
+const MODES = [["all", "Todas"], ["step", "Paso a paso"], ["guided", "Camino correcto"]] as const;
+type Mode = "all" | "step" | "guided";
+
+/** Variables de features.py → etiqueta corta de trace.py, para guiarse por el factor real más influyente. */
+const FEATURE_NODE_LABEL: Record<string, string> = {
+  active_days_14d: "Días activos (14 d)",
+  sessions_14d: "Sesiones (14 d)",
+  completion_ratio: "Avance obligatorio",
+  pace_gap: "Atraso vs. calendario",
+  assessment_mean: "Promedio de notas",
+  assessment_trend: "Tendencia de notas",
+  late_submissions_30d: "Entregas tardías",
+  missed_assessments: "Evaluaciones sin entregar",
+  content_engagement: "Consulta de contenidos",
+  days_since_last_activity: "Días sin conectarse",
+};
 
 type Point = [number, number];
 type Selection = { kind: "node"; key: string } | { kind: "layer"; id: string } | null;
@@ -116,59 +133,74 @@ export function TraceView({ arch, offeringId, enrollment }: { arch: Architecture
   const query = useTrace(offeringId, enrollment);
   if (query.isPending) return <Skeleton className="h-80" />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
-  return <TraceDiagram arch={arch} trace={query.data} />;
+  return <TraceDiagram arch={arch} trace={query.data} offeringId={offeringId} />;
 }
 
-export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace }) {
+export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; trace: Trace; offeringId?: string | null }) {
   const reduced = useMemo(prefersReducedMotion, []);
   const last = LAST;
   const inputs = trace.layers[0]!.nodes;
   const [selected, setSelected] = useState<Selection>(null);
   const [playing, setPlaying] = useState(!reduced);
   const [speed, setSpeed] = useState(1);
-  // Modo (D53): todas las variables a la vez, una tras otra por turnos, o una variable elegida.
-  const [mode, setMode] = useState<"all" | "turns" | "one">("all");
-  const [focusVar, setFocusVar] = useState<number | null>(null);
-  // step = última columna encendida; t = avance hacia la siguiente; rest = pausa entre turnos; turn = variable actual.
-  const anim = useRef({ step: reduced ? last : 0, t: 0, rest: 0, turn: 0 });
+  // Tres formas de ejecución (§4.10): todas, una capa por clic y guiada por el factor real de mayor aporte.
+  const [mode, setMode] = useState<Mode>("all");
+  const [guidedVar, setGuidedVar] = useState<number | null>(null);
+  // §4.10 "pesos permitidos": filtro real de conexiones por fuerza, nunca edición de pesos del modelo.
+  const [minStrength, setMinStrength] = useState(0);
+  // step = última columna encendida; t = avance hacia la siguiente (solo en ejecución automática).
+  const anim = useRef({ step: 0, t: 0 });
   const [, setFrame] = useState(0);
   const redraw = () => setFrame((f) => (f + 1) % 1_000_000);
 
-  const replay = () => { anim.current = { step: reduced ? last : 0, t: 0, rest: 0, turn: 0 }; setPlaying(!reduced); redraw(); };
-  // Otra traza, otro modo u otra variable: el recorrido empieza de nuevo desde la entrada.
-  useEffect(() => { setSelected(null); }, [trace]);
-  useEffect(replay, [trace, reduced, mode, focusVar]); // eslint-disable-line react-hooks/exhaustive-deps
+  const guidedDefault = useMemo(() => {
+    const factor = trace.factors[0];
+    if (!factor) return inputs[0]?.index ?? null;
+    if (factor.feature === "recent_weeks") return inputs.find((n) => n.label.startsWith("Secuencia"))?.index ?? inputs[0]?.index ?? null;
+    const label = FEATURE_NODE_LABEL[factor.feature];
+    return inputs.find((n) => n.label === label)?.index ?? inputs[0]?.index ?? null;
+  }, [trace, inputs]);
 
-  const focusing = mode !== "all";
+  const replay = () => {
+    const fromEnd = reduced && mode !== "step";
+    anim.current = { step: fromEnd ? last : 0, t: 0 };
+    setPlaying(!reduced && mode !== "step");
+    redraw();
+  };
+  // Otra traza, otro modo o otra variable guía: vuelve al inicio (o al final si hay movimiento reducido).
+  useEffect(() => { setSelected(null); }, [trace]);
+  useEffect(replay, [trace, reduced, mode, guidedVar]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const stepMode = mode === "step";
+  const focusing = mode === "guided";
   const hop = HOP_S * (focusing ? 1.5 : 1);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || stepMode) return;
     let raf = 0;
     let prev = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(now - prev, 250) / 1000;
       prev = now;
       const a = anim.current;
-      if (a.rest > 0) {
-        a.rest -= dt * speed;
-        if (a.rest <= 0) { a.rest = 0; a.turn += 1; a.step = 0; a.t = 0; } // siguiente variable
-      } else {
-        a.t += (dt * speed) / hop;
-        if (a.t >= 1) { a.step += 1; a.t = 0; }
-        if (a.step >= last) {
-          a.step = last;
-          if (mode === "turns" && a.turn < inputs.length - 1) a.rest = 1.1; // pausa y pasa a la siguiente
-          else { redraw(); setPlaying(false); return; } // la señal llegó a la salida
-        }
-      }
+      a.t += (dt * speed) / hop;
+      if (a.t >= 1) { a.step += 1; a.t = 0; }
+      if (a.step >= last) { a.step = last; redraw(); setPlaying(false); return; }
       redraw();
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, last, hop, mode, inputs.length]);
+  }, [playing, speed, last, hop, stepMode]);
 
-  const { step, t, turn } = anim.current;
+  const advance = (delta: number) => {
+    if (!stepMode) return;
+    const a = anim.current;
+    a.step = Math.max(0, Math.min(last, a.step + delta));
+    a.t = 0;
+    redraw();
+  };
+
+  const { step, t } = anim.current;
   const done = step >= last;
   const layerIndex = useMemo(() => new Map(trace.layers.map((l) => [l.id as string, COLUMN[l.id]])), [trace]);
   const pos = useMemo(() => {
@@ -214,14 +246,15 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
       return [n.index, { nodes, edges }] as const;
     }));
   }, [trace, inputs]);
-  const focusIndex = mode === "one" ? focusVar : mode === "turns" ? inputs[Math.min(turn, inputs.length - 1)]?.index ?? null : null;
+  const focusIndex = focusing ? guidedVar ?? guidedDefault : null;
   const focus = focusIndex !== null ? reach.get(focusIndex) ?? null : null;
   const focusNode = focusIndex !== null ? inputs.find((n) => n.index === focusIndex) ?? null : null;
 
   // Señal en tránsito hacia la columna step + 1. Con una variable en foco, sus neuronas destino se encienden por
   // turnos (de arriba abajo); con todas, salen primero los pulsos que más aportan.
   const travelling = trace.edges.map((e, k) => ({ e, k }))
-    .filter(({ e, k }) => !done && layerIndex.get(e.target_layer) === step + 1 && (!focus || focus.edges.has(k)));
+    .filter(({ e, k }) => !done && e.strength >= minStrength
+      && layerIndex.get(e.target_layer) === step + 1 && (!focus || focus.edges.has(k)));
   const order = [...new Set(travelling.map(({ e }) => key(e.target_layer, e.target)))]
     .sort((a, b) => pos.get(a)![1] - pos.get(b)![1]);
   const progress = (e: TraceEdge) => {
@@ -242,8 +275,8 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
     const [layerId, idx] = selected.key.split(":");
     const layer = trace.layers.find((l) => l.id === layerId)!;
     const node = layer.nodes.find((n) => n.index === Number(idx))!;
-    const incoming = trace.edges.filter((e) => e.target_layer === layerId && e.target === node.index).sort((a, b) => b.strength - a.strength);
-    const outgoing = trace.edges.filter((e) => e.source_layer === layerId && e.source === node.index).sort((a, b) => b.strength - a.strength);
+    const incoming = trace.edges.filter((e) => e.strength >= minStrength && e.target_layer === layerId && e.target === node.index).sort((a, b) => b.strength - a.strength);
+    const outgoing = trace.edges.filter((e) => e.strength >= minStrength && e.source_layer === layerId && e.source === node.index).sort((a, b) => b.strength - a.strength);
     return { layer, node, incoming, outgoing };
   })() : null;
   const selLayer = selected?.kind === "layer" ? arch.layers.find((l) => l.id === selected.id) : null;
@@ -254,6 +287,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
   const selKey = selected?.kind === "node" ? selected.key : null;
   const pct = Math.round(trace.probability * 100);
   const pathSize = focus ? [...focus.nodes].filter((k) => !k.startsWith("input:") && !k.startsWith("heads:")).length : 0;
+  const topFactor = trace.factors[0] ?? null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -271,12 +305,21 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
           <Badge tone={RISK_TONE[trace.risk_level]}>Riesgo {trace.risk_level} · {pct} %</Badge>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {reduced ? (
-            <span className="text-[11px] text-muted">Animación desactivada (movimiento reducido)</span>
+          {stepMode ? (
+            <>
+              <Button variant="ghost" icon={ChevronLeft} className="px-2.5 py-1.5 text-xs"
+                onClick={() => advance(-1)} disabled={step === 0} aria-label="Capa anterior">Anterior</Button>
+              <span className="tabular-nums text-muted">Paso {step + 1} de {last + 1}</span>
+              <Button variant="ghost" icon={ChevronRight} className="px-2.5 py-1.5 text-xs"
+                onClick={() => advance(1)} disabled={done} aria-label="Siguiente capa">Siguiente</Button>
+              <Button variant="ghost" icon={RotateCcw} onClick={replay} className="px-2.5 py-1.5 text-xs" aria-label="Volver al inicio" />
+            </>
+          ) : reduced ? (
+            <span className="text-[11px] text-muted">Vista completa (movimiento reducido)</span>
           ) : (
             <>
               <Button variant="ghost" icon={playing ? Pause : Play} className="px-2.5 py-1.5 text-xs"
-                onClick={() => (done && anim.current.rest === 0 ? replay() : setPlaying((v) => !v))}>
+                onClick={() => (done ? replay() : setPlaying((v) => !v))}>
                 {playing ? "Pausar" : done ? "Repetir" : "Reanudar"}
               </Button>
               <Button variant="ghost" icon={RotateCcw} onClick={replay} className="px-2.5 py-1.5 text-xs" aria-label="Recorrer de nuevo" />
@@ -291,29 +334,66 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
         </div>
       </div>
 
-      {/* Modo del recorrido (D53) */}
+      {/* Formas de ejecución (§4.10): ninguna modifica el modelo; solo cambian cómo se recorre la traza real. */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <div role="group" aria-label="Modo del recorrido" className="flex overflow-hidden rounded-[10px] border border-line">
-          {(reduced ? MODES.slice(0, 1) : MODES).map(([m, label]) => (
-            <button key={m} type="button" aria-pressed={mode === m}
+        <div role="group" aria-label="Forma de ejecución" className="flex overflow-hidden rounded-[10px] border border-line">
+          {MODES.map(([m, label]) => (
+            <button key={m} type="button" aria-pressed={mode === m} data-testid={`trace-mode-${m}`}
               className={cx("px-2.5 py-1.5", mode === m ? "bg-primary/20 text-cyan" : "text-muted hover:text-text")}
-              onClick={() => { setMode(m); setFocusVar(null); }}>{label}</button>
+              onClick={() => { setMode(m); if (m === "guided") setGuidedVar(guidedDefault); }}>{label}</button>
           ))}
         </div>
-        <label className="sr-only" htmlFor="trace-variable">Variable específica</label>
-        <select id="trace-variable" className="field w-auto px-2 py-1 text-xs" value={mode === "one" && focusVar !== null ? focusVar : ""}
-          onChange={(e) => { if (e.target.value === "") { setMode("all"); setFocusVar(null); } else { setMode("one"); setFocusVar(Number(e.target.value)); } }}>
-          <option value="">Variable específica…</option>
-          {inputs.map((n) => <option key={n.index} value={n.index}>{n.label}</option>)}
-        </select>
-        {focusNode && (
-          <span data-testid="trace-focus" className="text-muted">
-            {mode === "turns" && <>Variable {Math.min(turn, inputs.length - 1) + 1} de {inputs.length} · </>}
-            <span className="font-semibold text-text">{focusNode.label}</span> ({focusNode.value?.toFixed(2)}): su señal pasa por{" "}
-            {pathSize} neuronas hasta la salida{focusNode.intensity < 0.05 ? "; con valor casi 0, aporta muy poco" : ""}.
-          </span>
+        {mode === "guided" && (
+          <>
+            <label className="sr-only" htmlFor="trace-guided-variable">Variable guía</label>
+            <select id="trace-guided-variable" className="field w-auto px-2 py-1 text-xs"
+              value={guidedVar ?? ""} onChange={(e) => setGuidedVar(e.target.value === "" ? null : Number(e.target.value))}>
+              <option value="">Automática (mayor aporte)</option>
+              {inputs.map((n) => <option key={n.index} value={n.index}>{n.label}</option>)}
+            </select>
+            {focusNode && (
+              <span data-testid="trace-focus" className="text-muted">
+                Camino desde <span className="font-semibold text-text">{focusNode.label}</span> ({focusNode.value?.toFixed(2)}):{" "}
+                {pathSize} neuronas hasta la salida.{" "}
+                {topFactor && focusIndex === guidedDefault && <>Aporta {Math.round(topFactor.impact * 100)} pts a la predicción. </>}
+                <span className="text-cyan">Contrástalo con tu observación (§9.3).</span>
+              </span>
+            )}
+          </>
         )}
+        <label className="flex items-center gap-2 text-[11px] text-muted" htmlFor="trace-min-strength">
+          Pesos permitidos
+          <input id="trace-min-strength" data-testid="trace-min-strength" type="range" min={0} max={0.5} step={0.05}
+            className="w-28 accent-[var(--color-cyan)]" value={minStrength}
+            onChange={(e) => setMinStrength(Number(e.target.value))} />
+          <span className="tabular-nums text-text">≥ {minStrength.toFixed(2)}</span>
+          <span data-testid="trace-hidden-edges" className="text-muted">
+            {trace.edges.filter((e) => e.strength < minStrength).length} ocultas
+          </span>
+        </label>
       </div>
+
+      {mode === "guided" && (
+        <div data-testid="trace-guided-card" className="rounded-xl border border-cyan/25 bg-cyan/5 p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="cyan">Camino correcto · guiado por evidencia real</Badge>
+            <span className="text-muted">Predicción: <span className="font-semibold text-text">{trace.risk_level} · {pct} %</span> (umbral {Math.round(trace.threshold * 100)} %)</span>
+          </div>
+          <p className="mt-1.5 text-muted">
+            {topFactor && focusIndex !== guidedDefault
+              ? <>Estás explorando <span className="font-medium text-text">{focusNode?.label ?? "otra variable"}</span>. La variable con mayor impacto real es <span className="font-medium text-text">{topFactor.label}</span> (+{Math.round(topFactor.impact * 100)} pts); elige «Automática» para seguir su ruta.</>
+              : topFactor
+                ? <>La variable que más eleva la probabilidad es <span className="font-medium text-text">{topFactor.label}</span> (+{Math.round(topFactor.impact * 100)} pts). La ruta resaltada sale de ella y llega a la cabeza C, la única entrenada.</>
+                : <>No hay factores con impacto destacado: la ruta sale de la variable con mayor intensidad y llega a la cabeza C, la única entrenada.</>}
+            {" "}No es una verdad automática ni una sanción: compara con el seguimiento docente antes de actuar (§4.5, §9.3).
+          </p>
+          {offeringId && (
+            <Link to={`/cursos/${offeringId}`} className="mt-2 inline-block font-medium text-cyan hover:underline">
+              ¿No coincide con tu seguimiento? Registra el contraste en la ficha del curso →
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* En pantallas angostas el diagrama conserva un ancho legible y se desplaza dentro del panel */}
       <div className="overflow-x-auto">
@@ -325,7 +405,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
         {/* Conexiones reales: las ya recorridas se ven con su fuerza; las que recorre la señal ahora, tenues */}
         {trace.edges.map((e, k) => {
           const target = layerIndex.get(e.target_layer)!;
-          if (target > step + 1) return null;
+          if (target > step + 1 || e.strength < minStrength) return null;
           const from = pos.get(key(e.source_layer, e.source))!;
           const to = pos.get(key(e.target_layer, e.target))!;
           const mx = (from[0] + to[0]) / 2;
@@ -335,7 +415,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
           return (
             <path key={k} d={`M${from[0]} ${from[1]}C${mx} ${from[1]} ${mx} ${to[1]} ${to[0]} ${to[1]}`} fill="none"
               stroke={e.sign > 0 ? UP : DOWN} strokeWidth={0.6 + 2.6 * e.strength}
-              strokeOpacity={!inFocus ? 0.04 : moving ? 0.1 : onPath ? 0.2 + 0.65 * e.strength : 0.06} />
+              strokeOpacity={!inFocus ? 0.05 : moving ? 0.14 : onPath ? 0.25 + 0.6 * e.strength : 0.08} />
           );
         })}
         {/* Pulsos de la señal viajando hacia la siguiente columna */}
@@ -413,11 +493,11 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
       </div>
 
       <div className="grid gap-3 text-xs sm:grid-cols-2">
-        <div className="rounded-xl border border-line bg-bg/40 p-3">
+        <div className="rounded-xl border border-line bg-surface-2/60 p-3">
           {selNode ? (
             <div className="space-y-1.5">
               <p className="text-sm font-semibold" style={{ color: COLOR[selNode.layer.id] }}>{selNode.layer.name} · {selNode.node.label}</p>
-              <p><span className="text-muted">{group ? "Activación promedio del grupo:" : "Activación real:"}</span> <code className="text-cyan">{fmt(selNode.node.value)}</code></p>
+              <p><span className="text-muted">{group ? "Activación promedio del grupo:" : "Activación real:"}</span> <code className="text-primary">{fmt(selNode.node.value)}</code></p>
               <p className="text-muted">
                 {selNode.layer.id === "heads" ? "Solo la cabeza C está entrenada; las otras 3 esperan datos reales."
                   : selNode.layer.id === "input" ? `Se muestran las ${selNode.layer.nodes.length - 1} variables que más aportaron (de ${selNode.layer.total}) y la secuencia semanal.`
@@ -447,7 +527,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
               <p className="text-sm font-semibold" style={{ color: COLOR[selLayerTrace.id] }}>{selLayer.name}</p>
               <p><span className="text-muted">Operación:</span> {selLayer.operation}</p>
               <p><span className="text-muted">Unidades:</span> {selLayer.units} · se muestran {selLayerTrace.nodes.length}</p>
-              <p><span className="text-muted">Dimensión:</span> <code className="text-cyan">{selLayer.dimension}</code></p>
+              <p><span className="text-muted">Dimensión:</span> <code className="text-primary">{selLayer.dimension}</code></p>
             </div>
           ) : (
             <p className="text-muted">
@@ -457,7 +537,7 @@ export function TraceDiagram({ arch, trace }: { arch: Architecture; trace: Trace
             </p>
           )}
         </div>
-        <div className="rounded-xl border border-line bg-bg/40 p-3">
+        <div className="rounded-xl border border-line bg-surface-2/60 p-3">
           {group ? (
             <>
               <p className="font-semibold text-text">Qué muestra el recorrido del grupo</p>

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BrainCircuit, CheckCircle2, Play, ShieldCheck, Undo2 } from "lucide-react";
+import { BrainCircuit, CheckCircle2, ChevronDown, ChevronRight, Play, ShieldCheck, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, cx, EmptyState, ErrorState, PageHeader, Panel, Skeleton, Tabs } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { formatDateTime } from "../../lib/format";
+import { formatDateTime, versionLabel } from "../../lib/format";
+import { DataWorkbenchPanel } from "./DataWorkbenchPanel";
 
 interface Metrics { roc_auc: number; pr_auc: number; f1: number; precision: number; recall: number; brier: number; threshold: number; positive_rate: number }
 interface Card {
@@ -21,9 +22,10 @@ interface Card {
   training_history: { epoch: number; val_pr_auc: number }[];
 }
 interface ModelOut { id: string; name: string; version: string; kind: string; dataset_version: string; threshold: number;
-  registered_at: string; published_here: boolean; card: Card }
+  registered_at: string; published_here: boolean; published_at?: string | null; card: Card }
 
 const MODEL_LABEL: Record<string, string> = {
+  logistic: "Regresión logística calibrada (baseline)",
   logistic_regression: "Regresión logística (baseline)",
   gradient_boosting: "Gradient Boosting (baseline)",
   multitask_gru: "Red multitarea con GRU",
@@ -37,6 +39,7 @@ function ModelCard({ m }: { m: ModelOut }) {
   const [confirm, setConfirm] = useState(false);
   const [retiring, setRetiring] = useState(false);
   const [reason, setReason] = useState("");
+  const [open, setOpen] = useState(false);
   const retire = useMutation({
     mutationFn: () => api(`/ml/models/${m.id}/retire`, { method: "POST", body: JSON.stringify({ reason }) }),
     onSuccess: () => {
@@ -64,10 +67,11 @@ function ModelCard({ m }: { m: ModelOut }) {
   });
   const c = m.card;
   const split = c.dataset.split as Record<string, { rows: number; positive_rate: number }> & { method: string };
+  const chosenMetrics = c.results[c.selection.chosen]?.test;
 
   return (
     <div className="flex flex-col gap-4">
-      <Panel glow title={`${m.name} · v${m.version}`} subtitle={`${c.task} · registrado ${formatDateTime(m.registered_at)}`}
+      <Panel glow title={`${m.name} · ${versionLabel(m.version)}`} subtitle={`${c.task} · registrado ${formatDateTime(m.registered_at)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {m.published_here ? <Badge tone="teal"><CheckCircle2 className="size-3" /> Publicado en tu institución</Badge>
@@ -81,8 +85,28 @@ function ModelCard({ m }: { m: ModelOut }) {
             {can("ml.manage") && m.published_here && (
               <Button variant="ghost" icon={Play} loading={run.isPending} onClick={() => run.mutate()}>Ejecutar predicciones</Button>
             )}
+            <button type="button" aria-expanded={open} data-testid={`model-toggle-${m.id}`}
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-muted transition-colors hover:border-cyan/60 hover:text-cyan">
+              {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+              {open ? "Ocultar ficha" : "Ver ficha"}
+            </button>
           </div>
         }>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <Badge tone={m.kind === "multitask_gru" ? "violet" : "muted"}>
+            {m.kind === "multitask_gru" ? "Red GRU · 5 capas" : "Logística · sin capas ocultas"}
+          </Badge>
+          <Badge tone="muted">{MODEL_LABEL[c.selection.chosen] ?? c.selection.chosen}</Badge>
+          {chosenMetrics && (
+            <>
+              <Badge tone="cyan">ROC-AUC prueba {chosenMetrics.roc_auc.toFixed(3)}</Badge>
+              <Badge tone="cyan">PR-AUC prueba {chosenMetrics.pr_auc.toFixed(3)}</Badge>
+              <Badge tone="muted">Brier {chosenMetrics.brier.toFixed(3)}</Badge>
+            </>
+          )}
+          <span className="text-muted">Dataset {c.dataset.version} · {c.dataset.rows.toLocaleString("es-PE")} filas</span>
+        </div>
         {confirm && (
           <div className="mb-4 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
             <p className="font-medium text-warning">¿Aprobar el uso de este modelo en tu institución?</p>
@@ -112,11 +136,9 @@ function ModelCard({ m }: { m: ModelOut }) {
         {approve.isError && <p role="alert" className="mb-2 text-sm text-danger">{approve.error instanceof ApiError ? approve.error.message : "Error"}</p>}
         {run.isSuccess && <p className="mb-2 text-sm text-teal">{run.data.predictions} predicciones generadas · {run.data.high_risk} con riesgo alto.</p>}
         {run.isError && <p role="alert" className="mb-2 text-sm text-danger">{run.error instanceof ApiError ? run.error.message : "Error"}</p>}
-
-        <p className="text-xs text-muted">Revisa las pestañas antes de aprobar: comparación, dataset, calibración y limitaciones (§9.6).</p>
       </Panel>
 
-      <Tabs label={`Ficha del modelo ${m.version}`} items={[
+      {open && <Tabs label={`Ficha del modelo ${m.version}`} items={[
         { id: "comparacion", label: "Comparación", content: (
           <Panel>
             <p className="mb-2 text-xs text-muted">Comparación en el conjunto de <b>prueba</b> (cohortes más recientes, nunca usadas para elegir):</p>
@@ -196,20 +218,91 @@ function ModelCard({ m }: { m: ModelOut }) {
           </ul>
         </Panel>
         ) },
-      ]} />
+      ]} />}
+    </div>
+  );
+}
+
+type ModelView = "active" | "candidates" | "all";
+
+function CandidateRow({ m }: { m: ModelOut }) {
+  const [open, setOpen] = useState(false);
+  const c = m.card;
+  const test = c.results[c.selection.chosen]?.test;
+  const status = m.published_here ? "Publicado" : m.published_at ? "Retirado" : "Candidato";
+  const tone = m.published_here ? "teal" : m.published_at ? "muted" : "violet";
+  return (
+    <div className="rounded-xl border border-line bg-surface/40">
+      <button type="button" onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2/40">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">{versionLabel(m.version)}</span>
+            <Badge tone={tone as any}>{status}</Badge>
+            <Badge tone="muted">{MODEL_LABEL[m.kind] ?? m.kind}</Badge>
+            <span className="text-xs text-muted">Dataset {m.dataset_version}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-muted">
+            <span>ROC-AUC <b className="text-text">{test?.roc_auc.toFixed(3) ?? "—"}</b></span>
+            <span>PR-AUC <b className="text-text">{test?.pr_auc.toFixed(3) ?? "—"}</b></span>
+            <span>Brier <b className="text-text">{test?.brier.toFixed(3) ?? "—"}</b></span>
+            <span>Registrado {formatDateTime(m.registered_at)}</span>
+          </div>
+        </div>
+        <span className="shrink-0 text-xs text-cyan">{open ? "Ocultar" : "Ver ficha"}</span>
+      </button>
+      {open && <div className="border-t border-line p-3"><ModelCard m={m} /></div>}
     </div>
   );
 }
 
 export function ModelsPage() {
   const models = useQuery({ queryKey: ["ml", "models"], queryFn: () => api<ModelOut[]>("/ml/models") });
+  const [view, setView] = useState<ModelView>("active");
+  const active = models.data?.filter((m) => m.published_here) ?? [];
+  const candidates = [...(models.data ?? [])]
+    .filter((m) => !m.published_here)
+    .sort((a, b) => b.registered_at.localeCompare(a.registered_at));
+  const visible = view === "active" ? active : view === "candidates" ? candidates : [...active, ...candidates];
+  const views: [ModelView, string, number][] = [
+    ["active", "Publicado", active.length],
+    ["candidates", "Candidatos", candidates.length],
+    ["all", "Todos", active.length + candidates.length],
+  ];
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Modelos de IA" description="Registro de versiones (§9.6): métricas, dataset, calibración y aprobación humana antes de usarlo." />
+      <PageHeader title="Modelos de IA" description="Registro de versiones (§9.6): datasets versionados, entrenamiento candidato, métricas y aprobación humana antes de usarlo." />
       {models.isPending && <Skeleton className="h-96" />}
       {models.isError && <ErrorState error={models.error} onRetry={() => models.refetch()} />}
       {models.data?.length === 0 && <EmptyState icon={BrainCircuit} title="Sin modelos" description="Entrena uno con ml/ y reinicia la API." />}
-      <div className="flex flex-col gap-6">{models.data?.map((m) => <ModelCard key={m.id} m={m} />)}</div>
+      {models.data && models.data.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">Ver:</span>
+          {views.map(([id, label, count]) => (
+            <button key={id} type="button" aria-pressed={view === id} data-testid={`model-view-${id}`}
+              onClick={() => setView(id)}
+              className={cx("rounded-full border px-3 py-1 text-xs",
+                view === id ? "border-cyan/60 bg-cyan/10 text-cyan" : "border-line text-muted hover:text-text")}>
+              {label} <span className="opacity-70">({count})</span>
+            </button>
+          ))}
+          <span className="ml-auto text-[11px] text-muted">
+            {view === "active" ? "Solo el modelo en producción." : "Abre “Ver ficha” solo cuando necesites el detalle."}
+          </span>
+        </div>
+      )}
+      <div className="flex flex-col gap-3">
+        {view === "active"
+          ? visible.map((m) => <ModelCard key={m.id} m={m} />)
+          : visible.map((m) => <CandidateRow key={m.id} m={m} />)}
+        {visible.length === 0 && (
+          <EmptyState icon={BrainCircuit} title="Sin modelos en esta vista"
+            description={view === "active" ? "Aún no hay un modelo publicado. Aprueba un candidato desde el asistente o desde la pestaña Candidatos." : "No hay candidatos registrados."} />
+        )}
+      </div>
+      <div className="mt-8">
+        <DataWorkbenchPanel />
+      </div>
     </div>
   );
 }

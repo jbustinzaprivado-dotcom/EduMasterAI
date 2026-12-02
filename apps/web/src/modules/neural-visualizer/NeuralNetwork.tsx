@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../lib/api";
+import { formatDateTime } from "../../lib/format";
 import { Badge, Button, ErrorState, Skeleton, cx } from "../../components/ui";
 
 export interface Layer {
@@ -26,6 +27,11 @@ export interface Architecture {
   metrics?: { roc_auc: number; pr_auc: number; brier: number; threshold: number } | null;
   last_run?: { at: string; count: number; latency_ms: number } | null;
   layers: Layer[];
+  input_labels: string[];
+  output_labels: string[];
+  summary: string;
+  published_at: string | null;
+  states: { id: string; name: string; description: string }[];
 }
 
 export function useArchitecture() {
@@ -120,14 +126,16 @@ function Pulses({ nodes, speed, onLayer }: { nodes: Point[][]; speed: number; on
  *   rotulada como tal, con pausa, reinicio, velocidad y respeto a prefers-reduced-motion.
  * - La simulación recorre la red una capa a la vez, de izquierda a derecha (propagación hacia delante).
  */
-export const INPUT_LABELS = ["Días activos", "Sesiones", "Avance", "Ritmo", "Notas", "Tendencia", "Entregas tardías", "Inactividad"];
-export const OUTPUT_LABELS = ["Finalización", "Dominio", "Riesgo de abandono", "Recomendaciones"];
-
-export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch: Architecture; compact?: boolean; labeled?: boolean }) {
+export function NeuralNetwork({ arch, compact = false, labeled = false }: {
+  arch: Architecture;
+  compact?: boolean;
+  labeled?: boolean;
+}) {
+  const viewLayers = arch.layers;
   const padL = labeled ? 112 : PAD_X;
   const padR = labeled ? 120 : PAD_X;
   const reduced = useMemo(prefersReducedMotion, []);
-  const total = arch.layers.length;
+  const total = viewLayers.length;
   const [selected, setSelected] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -135,8 +143,8 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
   const [revealed, setRevealed] = useState(reduced ? total : 1);
 
   const nodes = useMemo<Point[][]>(() => {
-    const cols = arch.layers.length;
-    return arch.layers.map((layer, i) => {
+    const cols = viewLayers.length;
+    return viewLayers.map((layer, i) => {
       const x = padL + (i * (W - padL - padR)) / Math.max(cols - 1, 1);
       const n = layer.display_nodes;
       const span = Math.min(H - 2 * PAD_Y, n * 34);
@@ -145,7 +153,7 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
         return [x, y] as Point;
       });
     });
-  }, [arch, padL, padR]);
+  }, [viewLayers, padL, padR]);
 
   // Aparición progresiva: una capa más cada REVEAL_MS hasta completar la red.
   useEffect(() => {
@@ -160,7 +168,9 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
 
   const start = () => { setRevealed(total); setRunning((v) => !v); };
   const reset = () => { setRunning(false); setActiveLayer(-1); };
-  const selectedLayer = arch.layers.find((l) => l.id === selected);
+  const selectedLayer = viewLayers.find((l) => l.id === selected);
+  const inputLabel = (j: number) => arch.input_labels[j] ?? "";
+  const outputLabel = (j: number) => arch.output_labels[j] ?? "";
 
   return (
     <div className="flex flex-col gap-3">
@@ -189,25 +199,26 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
           )}
         </div>
       </div>
+      {!compact && <p data-testid="nn-summary" className="rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-[11px] text-muted">{arch.summary}</p>}
 
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Arquitectura ${arch.model_name}`}
         className={cx("w-full rounded-xl",
           compact ? "max-h-64" : "max-h-[380px]")}>
         {/* Conexiones de cada par de capas: aparecen cuando aparece la capa de destino */}
         {links.map((d, i) => i + 1 < revealed && (
-          <path key={`l-${i}`} d={d} fill="none" stroke={ROLE_COLOR[arch.layers[i + 1]!.role]} strokeWidth={0.8}
-            strokeOpacity={activeLayer === i ? 0.42 : 0.14} className={reduced ? undefined : "nn-layer-in"} />
+          <path key={`l-${i}`} d={d} fill="none" stroke={ROLE_COLOR[viewLayers[i + 1]!.role]} strokeWidth={0.8}
+            strokeOpacity={activeLayer === i ? 0.55 : 0.2} className={reduced ? undefined : "nn-layer-in"} />
         ))}
         {/* Etiquetas: variables de entrada (izquierda) y salidas del modelo (derecha) */}
         {labeled && nodes[0]!.map(([x, y], j) => (
-          <text key={`in-${j}`} x={x - 12} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="var(--color-muted)">{INPUT_LABELS[j]}</text>
+          <text key={`in-${j}`} x={x - 12} y={y + 3.5} textAnchor="end" fontSize={10.5} fill="var(--color-muted)">{inputLabel(j)}</text>
         ))}
         {labeled && revealed >= total && nodes[total - 1]!.map(([x, y], j) => (
           <text key={`out-${j}`} x={x + 12} y={y + 3.5} fontSize={10.5} className={reduced ? undefined : "nn-layer-in"}
-            fill={j === 2 && arch.status !== "design" ? "var(--color-teal)" : "var(--color-muted)"}>{OUTPUT_LABELS[j]}</text>
+            fill={j === 2 && arch.status !== "design" ? "var(--color-teal)" : "var(--color-muted)"}>{outputLabel(j)}</text>
         ))}
         {/* Nodos y rótulos de capa */}
-        {arch.layers.map((layer, i) => {
+        {viewLayers.map((layer, i) => {
           if (i >= revealed) return null;
           const isSel = selected === layer.id;
           const lit = isSel || activeLayer === i || activeLayer === i - 1;
@@ -219,9 +230,12 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
               onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setSelected(isSel ? null : layer.id)}>
               {nodes[i]!.map(([x, y], j) => (
                 <g key={j}>
-                  {/* Halo simple en lugar de un filtro de sombra por nodo (mucho más liviano) */}
+                  {/* Halo simple (25 % del color de la capa, D59) en lugar de un filtro de sombra por nodo (mucho más liviano) */}
                   <circle cx={x} cy={y} r={lit ? 12 : 10} fill={color} fillOpacity={lit ? 0.25 : 0.1} />
-                  <circle cx={x} cy={y} r={isSel ? 8 : 6.5} fill="var(--color-surface)" stroke={color} strokeWidth={isSel ? 2.6 : 1.8} />
+                  <circle cx={x} cy={y} r={isSel ? 8 : 6.5} fill="var(--color-surface)" stroke={color} strokeWidth={isSel ? 2.6 : 1.8}
+                    >
+                    <title>{`Neurona · ${layer.name}`}</title>
+                  </circle>
                 </g>
               ))}
               <text x={nodes[i]![0]![0]} y={H - 8} textAnchor="middle" fontSize={11} fill={isSel ? "var(--color-text)" : "var(--color-muted)"}>
@@ -234,14 +248,14 @@ export function NeuralNetwork({ arch, compact = false, labeled = false }: { arch
       </svg>
 
       {/* Inspector de capa (§4.10) */}
-      <div className="rounded-xl border border-line bg-bg/40 p-3 text-xs">
+      <div className="rounded-xl border border-line bg-surface-2/60 p-3 text-xs">
         {selectedLayer ? (
           <div className="grid gap-2 sm:grid-cols-[1fr_1.2fr]">
             <div className="space-y-1">
               <p className="text-sm font-semibold" style={{ color: ROLE_COLOR[selectedLayer.role] }}>{selectedLayer.name}</p>
               <p><span className="text-muted">Operación:</span> {selectedLayer.operation}</p>
               <p><span className="text-muted">Unidades:</span> {selectedLayer.units}</p>
-              <p><span className="text-muted">Dimensión:</span> <code className="text-cyan">{selectedLayer.dimension}</code></p>
+              <p><span className="text-muted">Dimensión:</span> <code className="text-primary">{selectedLayer.dimension}</code></p>
             </div>
             <ul className="list-inside list-disc space-y-0.5 text-muted">
               {selectedLayer.detail.map((d) => <li key={d}><span className="text-text/90">{d}</span></li>)}
@@ -261,6 +275,7 @@ export function ModelStatus({ arch }: { arch: Architecture }) {
   const rows: [string, string][] = [
     ["Modelo", arch.model_name],
     ["Versión", arch.version ?? "—"],
+    ["Fecha de promoción", arch.published_at ? formatDateTime(arch.published_at) : "—"],
     ["Dataset", arch.dataset ?? "—"],
     ["ROC-AUC / PR-AUC (prueba)", m ? `${m.roc_auc.toFixed(3)} / ${m.pr_auc.toFixed(3)}` : "—"],
     ["Brier · umbral", m ? `${m.brier.toFixed(3)} · ${m.threshold}` : "—"],

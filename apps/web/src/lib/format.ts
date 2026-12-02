@@ -10,6 +10,8 @@ export const actorLabel = (name: string | null | undefined, action: string) =>
 export const formatDateTime = (iso: string | null | undefined) => (iso ? dateTime.format(new Date(iso)) : "—");
 export const formatTime = (iso: string) => time.format(new Date(iso));
 export const formatNumber = (n: number) => number.format(n);
+/** Versiones ya entrenadas llevan prefijo "v" (v1-seed2026-6): no duplicarlo al mostrarlas. */
+export const versionLabel = (version: string) => (version.startsWith("v") ? version : `v${version}`);
 
 /** Variación porcentual frente al periodo comparable; null si no hay base para comparar. */
 export function variation(value: number, previous: number | null): number | null {

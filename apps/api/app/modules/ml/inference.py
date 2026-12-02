@@ -43,6 +43,12 @@ class RiskModel:
         # Calibración de Platt ajustada en validación: convierte el puntaje en una probabilidad honesta (§9.4).
         cal = spec.get("calibration") or {"a": 1.0, "b": 0.0}
         self.cal_a, self.cal_b = float(cal["a"]), float(cal["b"])
+        # Versiones entrenadas antes de la corrección guardaban el umbral en espacio logit.
+        # Si está fuera de [0, 1], se convierte con la calibración Platt guardada.
+        raw = self.threshold
+        if not 0 <= raw <= 1:
+            raw = float(_sigmoid(self.cal_a * raw + self.cal_b))
+        self.threshold = float(min(max(raw, 0.01), 0.99))
 
     @classmethod
     def load(cls, path: Path) -> "RiskModel":

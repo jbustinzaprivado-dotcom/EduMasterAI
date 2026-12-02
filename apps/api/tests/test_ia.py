@@ -1,5 +1,8 @@
 """IA en producto (§9.6-§9.8): aprobación humana, predicción por institución, permisos y revisión de alertas."""
 
+import hashlib
+import json
+
 from tests.conftest import auth
 
 
@@ -47,6 +50,13 @@ def test_aprobar_predecir_y_explicar(client):
 
     arch = client.get("/api/v1/ml/architecture", headers=doc).json()
     assert arch["status"] == "inference" and arch["version"] == "1.0.0" and arch["metrics"]["roc_auc"] > 0.5
+    # §4.10/§15.1: topología, etiquetas y estados vienen de la API, no del frontend.
+    assert arch["input_labels"][0] == "Días activos" and len(arch["input_labels"]) == 13
+    assert arch["output_labels"][2] == "Riesgo de abandono" and "1 de" not in arch["summary"]
+    assert "8 de 13" in arch["summary"] and "4 cabezas dibujadas (1 activa)" in arch["summary"]
+    assert [s["name"] for s in arch["states"]] == [
+        "Detenido", "Cargando datos", "Entrenando", "Validando", "Publicado", "Inferencia activa", "Error"]
+    assert arch["published_at"] is not None
 
 
 def test_quien_ve_el_riesgo(client):
@@ -198,3 +208,251 @@ def test_cada_variable_llega_a_la_salida(client):
                 seen.add(cur)
                 frontier += [n for n in out.get(cur, []) if n not in seen]
             assert ("heads", 2) in seen, node["label"]
+
+
+# ---------- importación de datasets (§11.5) ----------
+
+def _datasheet(columns: list[str] | None = None):
+    rows = [
+        ["train", [0.1, 0.2], [0.3, 0.4], 0],
+        ["train", [0.5, 0.6], [0.7, 0.8], 1],
+        ["val", [0.2, 0.3], [0.4, 0.5], 0],
+        ["test", [0.8, 0.9], [0.1, 0.2], 1],
+    ]
+    sheet = {
+        "name": "demo-import", "version": "v1-prueba", "course_code": "PY-101", "rows": len(rows),
+        "sha256": hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest(),
+        "label": "target_dropout_risk = 1 si no hay eventos en 14 días",
+        "population": "Matrículas con actividad previa", "demo": True,
+        "feature_schema_version": 1,
+        "tabular_features": columns or ["active_days_14d", "sessions_14d"],
+        "sequence_features": ["active_days", "sessions"],
+        "split": {"method": "temporal", "train": {"rows": 2, "positive_rate": 0.5},
+                  "val": {"rows": 1, "positive_rate": 0.0}, "test": {"rows": 1, "positive_rate": 1.0}},
+    }
+    return sheet, rows
+
+
+def test_importar_dataset_como_candidato_con_columnas_nuevas(client):
+    analista = auth(client, "ANDINO", "analista@andino.demo")
+    sheet, rows = _datasheet(["active_days_14d", "foros_respondidos"])
+    schema = client.get("/api/v1/ml/datasets/schema", headers=analista)
+    assert schema.status_code == 200 and "active_days_14d" in schema.json()["tabular_features"]
+
+    r = client.post("/api/v1/ml/datasets/import", json={"datasheet": sheet, "rows": rows}, headers=analista)
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["status"] == "candidate" and data["checksum_verified"] is True
+    assert data["new_columns"] == ["foros_respondidos"] and data["schema_matches_current"] is False
+    assert data["course_code"] == "PY-101" and data["sha256"] == sheet["sha256"]
+
+    listing = client.get("/api/v1/ml/datasets/imports", headers=analista).json()
+    assert [d["id"] for d in listing] == [data["id"]]
+    assert [d["id"] for d in client.get("/api/v1/ml/datasets/imports?course_code=PY-101", headers=analista).json()] == [data["id"]]
+    assert client.get("/api/v1/ml/datasets/imports?course_code=MAT-201", headers=analista).json() == []
+    again = client.post("/api/v1/ml/datasets/import", json={"datasheet": sheet, "rows": rows}, headers=analista)
+    assert again.status_code == 200 and again.json()["reused"] is True
+    assert len(client.get("/api/v1/ml/datasets/imports", headers=analista).json()) == 1
+
+    # La importación no publica modelo ni cambia la arquitectura vigente.
+    assert client.get("/api/v1/ml/models", headers=analista).json()[0]["published_here"] is False
+    assert client.get("/api/v1/ml/architecture", headers=analista).json()["status"] == "design"
+
+
+def test_importacion_valida_huella_y_aislamiento(client):
+    analista = auth(client, "ANDINO", "analista@andino.demo")
+    sheet, rows = _datasheet()
+    bad = dict(sheet, sha256="0" * 64)
+    r = client.post("/api/v1/ml/datasets/import", json={"datasheet": bad, "rows": rows}, headers=analista)
+    assert r.status_code == 422 and r.json()["details"][0]["field"] == "sha256"
+
+    assert client.post("/api/v1/ml/datasets/import", json={"datasheet": sheet, "rows": rows},
+                       headers=auth(client, "ANDINO", "docente@andino.demo")).status_code == 403
+    client.post("/api/v1/ml/datasets/import", json={"datasheet": sheet, "rows": rows}, headers=analista)
+    other = auth(client, "PACIFICO", "admin@pacifico.demo")
+    assert client.get("/api/v1/ml/datasets/imports", headers=other).json() == []
+
+
+# ---------- entrenamiento versionado desde la web (§9.1, §11.5) ----------
+
+def test_catalogo_y_entrenamiento_versionado(client):
+    ml = auth(client, "ANDINO", "ml@andino.demo")
+    catalog = client.get("/api/v1/ml/datasets/catalog", headers=ml).json()
+    assert len(catalog) == 6
+    assert [c["version"] for c in catalog] == [f"v{i}-seed{2025 + i}" for i in range(1, 7)]
+    assert all(c["demo"] and len(c["sha256"]) == 64 and c["rows"] > 0 for c in catalog)
+
+    r = client.post("/api/v1/ml/training-runs", json={
+        "source": "catalog", "version": catalog[0]["version"], "note": "Baseline v1",
+    }, headers=ml)
+    assert r.status_code == 201, r.text
+    run = r.json()
+    assert run["source"] == "catalog" and run["metrics"]["roc_auc"] > 0.5
+    assert run["metrics"]["brier"] < 0.5
+
+    models = client.get("/api/v1/ml/models", headers=ml).json()
+    assert run["model_id"] == next(m for m in models if m["version"] == run["model_version"])["id"]
+    trained = next(m for m in models if m["version"] == run["model_version"])
+    assert trained["kind"] == "logistic" and trained["published_here"] is False
+    assert client.get("/api/v1/ml/architecture", headers=ml).json()["status"] == "design"
+    assert len(client.get("/api/v1/ml/training-runs", headers=ml).json()) == 1
+
+    admin = auth(client, "ANDINO", "admin@andino.demo")
+    logs = client.get("/api/v1/audit-logs?action=model.trained", headers=admin).json()["items"]
+    assert logs and logs[0]["details"]["version"] == run["model_version"]
+    assert "requiere aprobación" in logs[0]["details"]["note"]
+
+    assert client.post(f"/api/v1/ml/models/{trained['id']}/approve", json={}, headers=admin).status_code == 200
+    arch = client.get("/api/v1/ml/architecture", headers=ml).json()
+    assert arch["status"] == "published" and arch["version"] == run["model_version"]
+    assert 0 <= arch["metrics"]["threshold"] <= 1  # umbral en probabilidad, nunca un logit negativo
+    assert arch["dataset"] == f"{catalog[0]['version']} (sintético DEMO)"
+    # El baseline logístico tiene su propia topología: no se dibuja la red GRU de §9.1.
+    assert [layer["id"] for layer in arch["layers"]] == ["input", "output"]
+    assert arch["output_labels"] == ["Riesgo de abandono"]
+    assert "Sin capas ocultas" in arch["summary"]
+    assert client.get("/api/v1/ml/training-runs", headers=ml).json()[0]["status"] == "approved"
+
+    # Segundo tipo de red: la GRU completa, con la misma topología de 5 capas de §9.1.
+    gru = client.post("/api/v1/ml/training-runs", json={
+        "source": "catalog", "version": catalog[1]["version"], "kind": "multitask_gru",
+    }, headers=ml)
+    assert gru.status_code == 201, gru.text
+    gru_model = next(m for m in client.get("/api/v1/ml/models", headers=ml).json()
+                     if m["version"] == gru.json()["model_version"])
+    assert gru_model["kind"] == "multitask_gru"
+    assert client.post(f"/api/v1/ml/models/{gru_model['id']}/approve", json={}, headers=admin).status_code == 200
+    full = client.get("/api/v1/ml/architecture", headers=ml).json()
+    assert [layer["id"] for layer in full["layers"]] == [
+        "input", "projection", "temporal", "fusion", "heads"]
+    assert full["output_labels"][2] == "Riesgo de abandono"
+
+
+def _training_datasheet():
+    rows = []
+    for split, n in (("train", 30), ("val", 10), ("test", 10)):
+        for i in range(n):
+            rows.append([split, [(i % 10) / 10] * 13,
+                         [[((i + w) % 10) / 10 for _ in range(4)] for w in range(6)],
+                         1 if i % 5 == 0 else 0])
+    sheet = {
+        "name": "demo-entrenable", "version": "v1-clase", "course_code": "PY-101", "rows": len(rows),
+        "sha256": hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest(),
+        "label": "target_dropout_risk = 1 si no hay eventos en 14 días", "population": "Matrículas con actividad",
+        "demo": True, "feature_schema_version": 1,
+        "tabular_features": ["active_days_14d", "sessions_14d", "completion_ratio", "pace_gap",
+                             "assessment_mean", "assessment_trend", "late_submissions_30d", "missed_assessments",
+                             "content_engagement", "days_since_last_activity", "level_basico", "level_intermedio",
+                             "level_avanzado"],
+        "sequence_features": ["active_days", "sessions", "completions", "hours"],
+        "split": {"method": "temporal", "train": {"rows": 30, "positive_rate": 0.2},
+                  "val": {"rows": 10, "positive_rate": 0.2}, "test": {"rows": 10, "positive_rate": 0.2}},
+    }
+    return sheet, rows
+
+
+def test_entrenamiento_con_dataset_importado_verificado(client):
+    analista = auth(client, "ANDINO", "analista@andino.demo")
+    sheet, rows = _training_datasheet()
+    item = client.post("/api/v1/ml/datasets/import", json={"datasheet": sheet, "rows": rows}, headers=analista).json()
+    assert item["checksum_verified"] is True
+
+    sin_filas = dict(sheet, version="v-sin-filas", sha256="0" * 64)
+    bad = client.post("/api/v1/ml/datasets/import", json={"datasheet": sin_filas}, headers=analista)
+    assert bad.status_code == 200
+    r = client.post("/api/v1/ml/training-runs", json={
+        "source": "imported", "imported_id": bad.json()["id"],
+    }, headers=analista)
+    assert r.status_code == 422 and "filas verificadas" in r.json()["message"]
+
+    trained = client.post("/api/v1/ml/training-runs", json={
+        "source": "imported", "imported_id": item["id"], "note": "Datos del curso",
+    }, headers=analista)
+    assert trained.status_code == 201, trained.text
+    assert trained.json()["source"] == "imported" and trained.json()["dataset_version"] == sheet["version"]
+    assert 0 <= trained.json()["metrics"]["roc_auc"] <= 1
+    # La importación sigue siendo candidata: entrenar no publica.
+    assert client.get("/api/v1/ml/models", headers=analista).json()[0]["published_here"] is False
+
+
+# ---------- plantillas por nivel y política visible del curso (§9.8, §11.5) ----------
+
+def test_catalogo_de_plantillas_por_nivel(client):
+    doc = auth(client, "ANDINO", "docente@andino.demo")
+    templates = client.get("/api/v1/ml/dataset-templates", headers=doc).json()
+    assert {t["level"] for t in templates} == {"basico", "intermedio", "avanzado"}
+    assert all(t["is_platform"] and t["status"] == "active" and t["groups"] for t in templates)
+    avanzado = next(t for t in templates if t["level"] == "avanzado")
+    assert {g["key"] for g in avanzado["groups"]} == {"asistencia", "examenes", "avance", "secuencia"}
+    # El docente elige plantillas, pero no las administra.
+    assert client.post("/api/v1/ml/dataset-templates", json={"sheet": avanzado["sheet"]}, headers=doc).status_code == 403
+
+    admin = auth(client, "ANDINO", "admin@andino.demo")
+    sheet = dict(avanzado["sheet"])
+    sheet["groups"] = [{**g, "weight": 1.8} if g["key"] == "examenes" else g for g in avanzado["groups"]]
+    r = client.post("/api/v1/ml/dataset-templates", json={
+        "source_id": avanzado["id"], "code": "PY-EXAMENES", "version": "v2", "sheet": sheet,
+        "note": "Adaptada para PY-101",
+    }, headers=admin)
+    assert r.status_code == 201, r.text
+    custom = r.json()
+    assert custom["is_platform"] is False and custom["checksum"] != avanzado["checksum"]
+    assert next(g for g in custom["groups"] if g["key"] == "examenes")["weight"] == 1.8
+
+    exported = client.get(f"/api/v1/ml/dataset-templates/{custom['id']}/export", headers=doc)
+    assert exported.status_code == 200 and "attachment" in exported.headers["content-disposition"]
+    assert json.loads(exported.text)["groups"] == custom["groups"]
+
+    other = auth(client, "PACIFICO", "admin@pacifico.demo")
+    assert custom["id"] not in [t["id"] for t in client.get("/api/v1/ml/dataset-templates", headers=other).json()]
+    assert client.get(f"/api/v1/ml/dataset-templates/{custom['id']}/export", headers=other).status_code == 404
+
+    retired = client.post(f"/api/v1/ml/dataset-templates/{custom['id']}/retire", json={}, headers=admin)
+    assert retired.status_code == 200 and retired.json()["status"] == "retired"
+    assert custom["id"] in [t["id"] for t in client.get("/api/v1/ml/dataset-templates", headers=admin).json()]
+
+
+def test_politica_del_curso_es_visible_y_no_cambia_la_prediccion(client):
+    _approve(client)
+    doc = auth(client, "ANDINO", "docente@andino.demo")
+    py = _offering(client, doc, "PY-101")
+    url = f"/api/v1/ml/offerings/{py['id']}/policy"
+    default = client.get(url, headers=doc).json()
+    assert default["is_default"] is True and len(default["selected_groups"]) >= 2
+
+    templates = client.get("/api/v1/ml/dataset-templates", headers=doc).json()
+    avanzado = next(t for t in templates if t["level"] == "avanzado")
+    client.post("/api/v1/ml/predictions/run", json={"offering_id": py["id"]}, headers=doc)
+    first = next(r for r in client.get(f"/api/v1/ml/offerings/{py['id']}/risk", headers=doc).json()
+                 if r["factors"])["factors"][0]["feature"]
+    group = next(g for g in avanzado["groups"] if first in g["features"])
+    key, label = group["key"], group["label"]
+    body = {"template_id": avanzado["id"], "level": "avanzado", "selected_groups": [key],
+            "weights": {key: 1.8}, "note": "Prioridad visible para esta clase"}
+    bad = client.put(url, json={**body, "selected_groups": []}, headers=doc)
+    assert bad.status_code == 422 and bad.json()["details"][0]["field"] == "selected_groups"
+    r = client.put(url, json=body, headers=doc)
+    assert r.status_code == 200, r.text
+    policy = r.json()
+    assert policy["is_default"] is False and policy["weights"] == {key: 1.8}
+    assert client.get(url, headers=doc).json()["selected_groups"] == [key]
+
+    client.post("/api/v1/ml/predictions/run", json={"offering_id": py["id"]}, headers=doc)
+    risk = client.get(f"/api/v1/ml/offerings/{py['id']}/risk", headers=doc).json()
+    chosen = [f for r_ in risk for f in r_["factors"] if f["group"] == label]
+    assert risk and chosen and all(f["course_weight"] == 1.8 for f in chosen)
+    _, valeria = _valeria(client, doc)
+    t = client.get(f"/api/v1/ml/enrollments/{valeria['enrollment_id']}/trace", headers=doc).json()
+    assert t["policy"]["weights"] == {key: 1.8}
+    assert all(f["impact"] <= f["course_priority"] for f in t["factors"])
+    alert = next(a for a in risk if a["enrollment_id"] == valeria["enrollment_id"])
+    assert abs(t["probability"] - alert["score"]) < 1e-3  # la política no altera la probabilidad
+
+    admin = auth(client, "ANDINO", "admin@andino.demo")
+    logs = client.get("/api/v1/audit-logs?action=course.policy_configured", headers=admin).json()["items"]
+    assert logs and logs[0]["details"]["weights"] == {key: 1.8}
+    reset = client.delete(url, headers=doc)
+    assert reset.status_code == 200 and reset.json()["is_default"] is True
+    assert client.get(url, headers=doc).json()["weights"] != {key: 1.8}
+    doc2 = auth(client, "ANDINO", "docente2@andino.demo")
+    assert client.put(url, json=body, headers=doc2).status_code == 404

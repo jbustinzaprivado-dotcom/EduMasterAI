@@ -28,6 +28,23 @@ TABULAR_FEATURES = [
     "level_avanzado",
 ]
 
+# Etiquetas cortas para el resumen visual de la arquitectura (§4.10). No sustituyen a FEATURE_LABELS.
+FEATURE_SHORT_LABELS = {
+    "active_days_14d": "Días activos",
+    "sessions_14d": "Sesiones",
+    "completion_ratio": "Avance",
+    "pace_gap": "Ritmo",
+    "assessment_mean": "Notas",
+    "assessment_trend": "Tendencia",
+    "late_submissions_30d": "Entregas tardías",
+    "missed_assessments": "Evaluaciones vencidas",
+    "content_engagement": "Contenidos",
+    "days_since_last_activity": "Inactividad",
+    "level_basico": "Nivel básico",
+    "level_intermedio": "Nivel intermedio",
+    "level_avanzado": "Nivel avanzado",
+}
+
 # Texto prudente para explicar cada variable (§9.8: sin afirmar causalidad).
 FEATURE_LABELS = {
     "active_days_14d": "pocos días con actividad en las últimas 2 semanas",

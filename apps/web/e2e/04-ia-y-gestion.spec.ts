@@ -1,15 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { login, logout } from "./helpers";
+import { approveCandidateModel, login, logout } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
 test("aprobación humana del modelo y alerta de riesgo para el docente (§9.6-§9.8)", async ({ page }) => {
   await login(page, "ANDINO", "admin@andino.demo");
   await page.goto("/modelos");
-  await expect(page.getByText("Candidato · requiere aprobación")).toBeVisible();
-  await page.getByRole("button", { name: "Aprobar publicación" }).click();
-  await page.getByRole("button", { name: "Sí, aprobar" }).click();
-  await expect(page.getByText("Publicado en tu institución")).toBeVisible();
+  await approveCandidateModel(page);
   await logout(page);
 
   await login(page, "ANDINO", "docente@andino.demo");

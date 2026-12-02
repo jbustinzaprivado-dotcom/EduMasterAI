@@ -7,16 +7,6 @@ import type { Offering, RosterRow } from "../courses/api";
 import { ModelStatus, NeuralNetwork, useArchitecture } from "./NeuralNetwork";
 import { TraceView } from "./TraceView";
 
-const STATES = [
-  ["Detenido", "Sin proceso activo."],
-  ["Cargando datos", "Lectura del dataset versionado."],
-  ["Entrenando", "Retropropagación real (pulsos de derecha a izquierda)."],
-  ["Validando", "Métricas sobre el conjunto de validación temporal."],
-  ["Publicado", "Versión aprobada en el registro de modelos."],
-  ["Inferencia activa", "Propagación hacia delante con datos reales."],
-  ["Error", "Fallo del proceso con su correlation_id."],
-];
-
 /**
  * Selector del visualizador unificado (D52): sin estudiante se ve la arquitectura; con «Todos» o una persona, la
  * misma red se recorre con datos reales. Solo para quien ve el riesgo nominal (docente, administración, auditoría).
@@ -72,29 +62,35 @@ export function NeuralPage() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title="Arquitectura neuronal" description="Visualizador de §4.10: topología y estado del modelo publicado; con un estudiante o el grupo, el recorrido real de la predicción." />
+      <PageHeader title="Arquitectura neuronal" description="Visualizador de §4.10: topología real y recorrido de la predicción con datos reales." />
       {arch.isPending && <Skeleton className="h-96" />}
       {arch.isError && <ErrorState error={arch.error} onRetry={() => arch.refetch()} />}
       {arch.data && (
         <div className={tracing ? "flex flex-col gap-4" : "grid gap-4 lg:grid-cols-[1fr_300px]"}>
           <Panel glow title={tracing ? `${arch.data.model_name} · recorrido real` : arch.data.model_name}
             subtitle={tracing
-              ? "La señal avanza capa por capa con los datos actuales; se muestran las neuronas que más aportaron."
+              ? "Recorre la red con datos reales: todas las variables, paso a paso o camino guiado; siempre con contraste docente."
               : canTrace && published
                 ? `${arch.data.note} Elige una oferta y un estudiante (o todos) para ver el recorrido real.`
                 : arch.data.note}
             actions={canTrace && published ? <TraceSelector offeringId={offeringId} enrollment={enrollment} onChange={update} /> : undefined}>
             {tracing
               ? <TraceView arch={arch.data} offeringId={offeringId} enrollment={enrollment!} />
-              : <NeuralNetwork arch={arch.data} />}
+              : <NeuralNetwork arch={arch.data} labeled />}
           </Panel>
           <div className={tracing ? "grid gap-4 md:grid-cols-2" : "flex flex-col gap-4"}>
             <Panel title="Estado del modelo"><ModelStatus arch={arch.data} /></Panel>
-            <Panel title="Estados que distinguirá la interfaz" subtitle="Principio de transparencia (§1)">
+            <Panel title="Estados que distingue la interfaz" subtitle="Definidos en backend · §10.4">
               <ul className="space-y-1.5 text-xs">
-                {STATES.map(([name, desc]) => (
-                  <li key={name}><span className="font-medium text-text">{name}:</span> <span className="text-muted">{desc}</span></li>
-                ))}
+                {arch.data.states.map((s) => {
+                  const current = s.id === (arch.data!.status === "design" ? "detenido" : arch.data!.status);
+                  return (
+                    <li key={s.id}>
+                      <span className="font-medium text-text">{s.name}:</span>{" "}
+                      <span className={current ? "text-cyan" : "text-muted"}>{s.description}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </Panel>
           </div>

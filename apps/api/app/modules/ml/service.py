@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 
+import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -52,9 +53,23 @@ def sync_registry(db: Session) -> int:
     return created
 
 
+def threshold_for(version: ModelVersion) -> float:
+    """Umbral en probabilidad, incluso para versiones antiguas que guardaron un logit."""
+    value = float(version.threshold)
+    if 0 <= value <= 1:
+        return value
+    cal = (version.spec or {}).get("calibration") or {"a": 1.0, "b": 0.0}
+    a, b = float(cal.get("a", 1.0)), float(cal.get("b", 0.0))
+    p = 1 / (1 + np.exp(-np.clip(a * value + b, -30, 30)))
+    return float(min(max(p, 0.01), 0.99))
+
+
 @lru_cache(maxsize=8)
-def load_model(artifact_path: str) -> RiskModel:
-    return RiskModel.load(ROOT / artifact_path)
+def load_model(version: ModelVersion) -> RiskModel:
+    """Modelos entrenados desde la web llevan su spec en BD; los del registro se leen del archivo."""
+    if version.spec:
+        return RiskModel(version.spec)
+    return RiskModel.load(ROOT / version.artifact_path)
 
 
 def active_deployment(db: Session, organization_id: uuid.UUID) -> ModelDeployment | None:
@@ -141,7 +156,7 @@ def score_enrollments(db: Session, organization_id: uuid.UUID, enrollments: list
     if deployment is None:
         raise AppError(409, "no_model", "No hay un modelo aprobado para esta institución. Un administrador debe publicarlo.")
     version = deployment.model_version
-    model = load_model(version.artifact_path)
+    model = load_model(version)
     now = datetime.now(UTC)
     started = time.perf_counter()
     created = []

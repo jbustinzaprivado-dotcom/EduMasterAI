@@ -24,6 +24,8 @@ PERMISSIONS: dict[str, str] = {
     "ml.read": "Consultar modelos, métricas y model cards",
     "ml.manage": "Registrar modelos y ejecutar predicciones",
     "ml.approve": "Aprobar la publicación de un modelo en la institución",
+    "dataset.import": "Preparar y registrar fichas de dataset como candidatas (§11.5)",
+    "dataset.template.manage": "Crear, duplicar y retirar plantillas de dataset por nivel (§11.5)",
     # Fase 7 · operación
     "ops.read": "Ver las métricas operativas de la plataforma (§12.1)",
 }
@@ -35,13 +37,15 @@ ROLES: dict[str, tuple[str, str, list[str]]] = {
         "Gobierno global de la plataforma.",
         ["platform.global", "org.read", "org.manage", "user.read", "user.manage", "role.read",
          "audit.read", "dashboard.read", "course.read.all", "course.manage", "assessment.manage",
-         "ml.read", "ml.manage", "ml.approve", "path.manage", "analytics.read", "ops.read"],
+         "ml.read", "ml.manage", "ml.approve", "dataset.import", "dataset.template.manage", "path.manage",
+          "analytics.read", "ops.read"],
     ),
     "admin": (
         "Administrador institucional",
         "Operación de una institución.",
         ["org.read", "user.read", "user.manage", "role.read", "audit.read", "dashboard.read",
-         "course.read.all", "course.manage", "assessment.manage", "ml.read", "ml.approve", "path.manage", "analytics.read",
+         "course.read.all", "course.manage", "assessment.manage", "ml.read", "ml.approve", "dataset.import",
+          "dataset.template.manage", "path.manage", "analytics.read",
          "ops.read"],
     ),
     "coordinador": (
@@ -63,12 +67,13 @@ ROLES: dict[str, tuple[str, str, list[str]]] = {
     "analista": (
         "Analista de datos",
         "Analítica y dataset.",
-        ["org.read", "audit.read.own", "dashboard.read", "course.read.all", "ml.read", "analytics.read"],
+        ["org.read", "audit.read.own", "dashboard.read", "course.read.all", "ml.read", "dataset.import", "analytics.read"],
     ),
     "ml_engineer": (
         "Científico de datos / ML Engineer",
         "Ciclo de vida del modelo.",
-        ["org.read", "audit.read.own", "dashboard.read", "ml.read", "ml.manage", "ops.read"],
+        ["org.read", "audit.read.own", "dashboard.read", "ml.read", "ml.manage", "dataset.import",
+         "dataset.template.manage", "ops.read"],
     ),
     "auditor": (
         "Auditor",

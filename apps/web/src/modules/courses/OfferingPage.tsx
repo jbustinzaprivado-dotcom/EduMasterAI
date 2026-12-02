@@ -6,7 +6,7 @@ import { ProgressBar } from "../../components/charts";
 import { Badge, Button, ErrorState, PageHeader, Panel, Skeleton, Tabs, cx, type TabItem } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { formatDateTime, relativeTime } from "../../lib/format";
+import { formatDateTime, relativeTime, versionLabel } from "../../lib/format";
 import { KIND_LABEL, LEVEL_LABEL, STATUS_LABEL, sendEvent, type Activity, type Offering, type RosterRow } from "./api";
 import { EnrollDialog } from "./CoursesPage";
 import { KIND_META, STATUS_TONE, type Recommendation } from "../recommendations/RecommendationCard";
@@ -82,7 +82,7 @@ function RiskCell({ risk, canReview, offeringId }: { risk: Risk | undefined; can
       </button>
       {open && (
         <div className="panel panel-solid absolute left-0 z-20 mt-2 w-72 p-3 text-xs">
-          <p className="font-semibold">Estimación del modelo v{risk.model_version}</p>
+          <p className="font-semibold">Estimación del modelo {versionLabel(risk.model_version)}</p>
           <p className="mt-0.5 text-muted">Probabilidad de 14 días sin actividad. Es un apoyo, no un diagnóstico (§9.8).</p>
           {risk.factors.length > 0 ? (
             <ul className="mt-2 list-inside list-disc space-y-0.5">
