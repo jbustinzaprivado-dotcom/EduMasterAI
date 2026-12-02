@@ -34,6 +34,13 @@ if (-not (Test-Path (Join-Path $web "dist\index.html"))) {
     Push-Location $web; npm run build; Pop-Location
 }
 
+# Pone la base al día antes de arrancar (si ya lo está, no hace nada).
+Push-Location $api
+& (Join-Path $api ".venv\Scripts\python.exe") -m alembic upgrade head
+$migrated = $LASTEXITCODE
+Pop-Location
+if ($migrated -ne 0) { throw "Fallaron las migraciones. Restaura el respaldo previo (docs/runbooks.md, runbook 5)." }
+
 $env:EDUMASTER_ENVIRONMENT = "demo"
 $env:EDUMASTER_COOKIE_SECURE = "true"
 $env:EDUMASTER_TRUST_CLOUDFLARE_IP = "true"

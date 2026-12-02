@@ -50,6 +50,8 @@ otra (`EduMasterAI-main\EduMasterAI-main`). Usa la **de adentro**, la que contie
 | Comprobar que responde bien | `comprobar.bat` (con la plataforma abierta) | Debe decir «Todo en orden» |
 
 - Solo puede estar abierto uno de los dos a la vez (`iniciar.bat` o `demo.bat`), porque ambos usan el puerto 8000.
+- Ambos ponen la base al día antes de arrancar (`alembic upgrade head`; si ya lo está, no hace nada). Si eso falla,
+  no abren el sistema y lo dicen.
 - La dirección de `demo.bat` cambia cada vez que se abre y funciona mientras su ventana siga abierta. Para cerrar:
   **Ctrl+C**.
 
@@ -123,6 +125,7 @@ Las contraseñas de las cuentas viajan con la base: tras trasladar los datos, la
 | «El puerto 8000 está en uso» | `iniciar.bat` o `demo.bat` ya están abiertos | Ciérralos y vuelve a intentar. |
 | La web se ve antigua o falta una sección | Caché del navegador | **Ctrl+F5**. |
 | Falla una página nueva después de actualizar | El servidor sigue con la versión anterior en memoria | Cierra `iniciar.bat`/`demo.bat`, ejecuta `actualizar.bat` y vuelve a abrir. |
+| `no such column` o «Application startup failed» al abrir | La base es anterior a los últimos cambios (migraciones sin aplicar) | Desde el 02-12-2026 `iniciar.bat` y `demo.bat` migran solos; en una copia anterior, ejecuta `actualizar.bat`. |
 | «Falta cloudflared» | No está instalado ni en la carpeta | Punto 5: `cloudflared.exe` portable. |
 | «Fallaron las migraciones» | La base está abierta o dañada | Cierra la plataforma y repite; si persiste, restaura el respaldo previo. |
 | Red neuronal en «Diseño» y sin alertas | No hay modelo aprobado en esta base | Punto 4: aprobar publicación. |
