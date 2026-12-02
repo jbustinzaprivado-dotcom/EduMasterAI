@@ -476,7 +476,9 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
   probabilidad final es la misma que da el modelo publicado (una prueba lo verifica).
 - Como no caben 24 + 24 + 32 neuronas, se muestran **las que más aportaron**, de la salida hacia atrás: las 5 de
   fusión que más empujan la salida, las 6 tabulares y 6 temporales que más alimentan a esas, y las 7 variables que
-  más alimentan a las tabulares, más la secuencia semanal.
+  más alimentan a las tabulares, más la secuencia semanal. Si el factor principal del estudiante no está entre
+  esas 7, se agrega como 8.ª entrada con su camino real, y «Camino correcto» y «Por turnos» empiezan por él (D61):
+  el texto que lo nombra y el dibujo siempre coinciden.
 - Solo se dibujan conexiones que existen: la secuencia entra al bloque temporal, no a la rama tabular. El grosor es
   cuánto aportó; el verde sube la activación y el rosado la baja.
 - No crea una alerta y queda en la bitácora (`prediction.traced`). El estudiante no lo ve (D22).

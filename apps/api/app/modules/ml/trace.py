@@ -8,6 +8,8 @@ hacia atrás:
 1. Fusión: las neuronas con mayor |activación × peso hacia la salida| (aporte al logit).
 2. Rama tabular y bloque temporal: las que más aportan a esas neuronas de fusión (antes de la normalización).
 3. Entrada: las variables que más aportan a las neuronas tabulares elegidas, más un nodo para la secuencia semanal.
+   Si el factor principal del estudiante no queda entre ellas, se agrega como entrada extra con su camino real (D61):
+   así el texto que lo nombra y el dibujo siempre coinciden.
 
 El aporte antes de LayerNorm es una aproximación para elegir qué mostrar; los valores de cada neurona y la
 probabilidad son exactos (una prueba verifica que coinciden con `RiskModel.predict`).
@@ -64,14 +66,21 @@ def _edges(src_layer: str, src_ids: list[int], dst_layer: str, dst_ids: list[int
              "strength": round(abs(c) / peak, 3), "sign": 1 if c >= 0 else -1} for s, d, c in raw]
 
 
-def _node(index: int, label: str, value: float | None, peak: float) -> dict:
+def _node(index: int, label: str, value: float | None, peak: float, added: bool = False) -> dict:
     intensity = 0.0 if value is None else min(abs(value) / (peak or 1.0), 1.0)
-    return {"index": index, "label": label, "value": None if value is None else round(float(value), 4),
+    node = {"index": index, "label": label, "value": None if value is None else round(float(value), 4),
             "intensity": round(intensity, 3)}
+    if added:
+        node["added"] = True  # factor principal fuera de las de mayor aporte (D61)
+    return node
 
 
-def build(model: RiskModel, tabulars: list[list[float]], sequences: list[list[list[float]]]) -> dict:
-    """Traza de una o varias matrículas. Con varias, cada valor es el promedio del grupo."""
+def build(model: RiskModel, tabulars: list[list[float]], sequences: list[list[list[float]]],
+          principal: str | None = None) -> dict:
+    """Traza de una o varias matrículas. Con varias, cada valor es el promedio del grupo.
+
+    `principal` es la variable del factor que más eleva el riesgo (D61). Si es tabular y no quedó entre las de
+    mayor aporte, se agrega como entrada extra; "recent_weeks" ya está representada por el nodo de secuencia."""
     if model.kind != "multitask_gru":
         raise TraceUnavailable
     if not tabulars:
@@ -102,6 +111,13 @@ def build(model: RiskModel, tabulars: list[list[float]], sequences: list[list[li
     to_tab = np.abs(w_tab[tab_ids][None] * x[:, None, :]).sum(axis=1).mean(axis=0)  # [13]
     named = [i for i, f in enumerate(TABULAR_FEATURES) if f in SHORT_LABELS]
     in_ids = _top(to_tab, SHOWN["input"], allowed=named)
+    added = None
+    if principal in TABULAR_FEATURES and TABULAR_FEATURES.index(principal) in named:
+        added = TABULAR_FEATURES.index(principal)
+        if added in in_ids:
+            added = None
+        else:
+            in_ids = sorted([*in_ids, added])
     seq_node = len(TABULAR_FEATURES)  # índice convencional del nodo "secuencia"
 
     m_x, m_tab, m_tmp, m_cat, m_fus = x.mean(0), tab.mean(0), temporal.mean(0), cat.mean(0), fused.mean(0)
@@ -109,7 +125,7 @@ def build(model: RiskModel, tabulars: list[list[float]], sequences: list[list[li
 
     layers = [
         {"id": "input", "name": "Entrada", "total": f"{len(TABULAR_FEATURES)} variables + secuencia",
-         "nodes": [_node(i, SHORT_LABELS[TABULAR_FEATURES[i]], m_x[i], 1.0) for i in in_ids]
+         "nodes": [_node(i, SHORT_LABELS[TABULAR_FEATURES[i]], m_x[i], 1.0, added=i == added) for i in in_ids]
          + [_node(seq_node, f"Secuencia ({SEQ_WEEKS} semanas)", float(seq[:, -2:].mean()), 1.0)]},
         {"id": "projection", "name": "Rama tabular", "total": str(n_tab),
          "nodes": [_node(j, f"Neurona {j + 1}", m_tab[j], m_tab.max()) for j in tab_ids]},

@@ -864,6 +864,7 @@ class TraceNode(BaseModel):
     label: str
     value: float | None  # activación real (None = cabeza planificada, sin entrenar)
     intensity: float  # 0-1 respecto de la neurona más activa de su capa, para dibujar
+    added: bool = False  # entrada agregada por ser el factor principal, fuera de las de mayor aporte (D61)
 
 
 class TraceLayer(BaseModel):
@@ -913,12 +914,20 @@ def _trace(db, principal, offering, enrollments: list[Enrollment], scope: str) -
     version, model = _published_model(db, principal)
     now = datetime.now(UTC)
     feats = [service.features_for(db, e, now) for e in enrollments]
+    single = scope == "student"
+    policy = tmpl.resolve_policy(db, offering)
+    # Factores del estudiante antes de la traza: el principal siempre se dibuja (D61).
+    factors = []
+    if single and model.kind == "multitask_gru":
+        p_single = float(model.predict(*feats[0])[0])
+        if p_single >= model.threshold * 0.6:
+            factors = tmpl.enrich_factors([f.__dict__ for f in model.explain(*feats[0])], policy)
     try:
-        result = trace.build(model, [f[0] for f in feats], [f[1] for f in feats])
+        result = trace.build(model, [f[0] for f in feats], [f[1] for f in feats],
+                             principal=factors[0]["feature"] if factors else None)
     except trace.TraceUnavailable:
         raise AppError(409, "no_hidden_layers",
                        "El modelo publicado es el baseline logístico: no tiene capas ocultas que recorrer.") from None
-    single = scope == "student"
     record(db, action="prediction.traced", resource="enrollment" if single else "offering",
            resource_id=enrollments[0].id if single else offering.id, actor_id=principal.user.id,
            organization_id=offering.organization_id, details={"model_version": version.version, "count": len(enrollments)})
@@ -927,15 +936,13 @@ def _trace(db, principal, offering, enrollments: list[Enrollment], scope: str) -
     levels = {"alto": 0, "medio": 0, "bajo": 0}
     for p in result["probabilities"]:
         levels[service.risk_level(p, model.threshold)] += 1
-    policy = tmpl.resolve_policy(db, offering)
-    explain = model.explain(*feats[0]) if single and probability >= model.threshold * 0.6 else []
     return TraceOut(
         scope=scope, enrollment_id=enrollments[0].id if single else None,
         student_name=enrollments[0].student.full_name if single else f"Todos los estudiantes ({len(enrollments)})",
         course=f"{offering.course.code} · {offering.course.title}", model_version=version.version, computed_at=now,
         count=len(enrollments), probability=round(probability, 4), threshold=round(model.threshold, 4),
         risk_level=service.risk_level(probability, model.threshold), levels=levels,
-        factors=tmpl.enrich_factors([f.__dict__ for f in explain], policy), policy=tmpl.public_policy(policy),
+        factors=factors, policy=tmpl.public_policy(policy),
         layers=result["layers"], edges=result["edges"],
     )
 

@@ -20,6 +20,8 @@ interface TraceNode {
   label: string;
   value: number | null;
   intensity: number;
+  /** Factor principal del estudiante agregado como entrada extra porque no estaba entre las de mayor aporte (D61). */
+  added?: boolean;
 }
 
 interface TraceLayer {
@@ -160,10 +162,12 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
   const nodeOfFeature = (feature: string) => feature === "recent_weeks"
     ? inputs.find((n) => n.label.startsWith("Secuencia"))?.index
     : inputs.find((n) => n.label === FEATURE_NODE_LABEL[feature])?.index;
+  // Con factores, la ruta sale del factor principal: la API garantiza que está entre las entradas (D61), así que no
+  // hay respaldo que resalte otra variable. Sin factores, sale de la variable con mayor intensidad, como dice el texto.
   const guidedDefault = useMemo(() => {
     const factor = trace.factors[0];
-    if (!factor) return inputs[0]?.index ?? null;
-    return nodeOfFeature(factor.feature) ?? inputs[0]?.index ?? null;
+    if (factor) return nodeOfFeature(factor.feature) ?? null;
+    return [...inputs].sort((a, b) => b.intensity - a.intensity)[0]?.index ?? null;
   }, [trace, inputs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Orden de "Por turnos": primero los factores reales en el orden de la API (prioridad en el curso = impacto × peso,
@@ -552,7 +556,9 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
               <p><span className="text-muted">{group ? "Activación promedio del grupo:" : "Activación real:"}</span> <code className="text-primary">{fmt(selNode.node.value)}</code></p>
               <p className="text-muted">
                 {selNode.layer.id === "heads" ? "Solo la cabeza C está entrenada; las otras 3 esperan datos reales."
-                  : selNode.layer.id === "input" ? `Se muestran las ${selNode.layer.nodes.length - 1} variables que más aportaron (de ${selNode.layer.total}) y la secuencia semanal.`
+                  : selNode.layer.id === "input" ? (selNode.layer.nodes.some((n) => n.added)
+                    ? `Se muestran las ${selNode.layer.nodes.length - 2} variables que más aportaron (de ${selNode.layer.total}), el factor principal del estudiante y la secuencia semanal.${selNode.node.added ? " Esta variable se agregó por ser el factor principal." : ""}`
+                    : `Se muestran las ${selNode.layer.nodes.length - 1} variables que más aportaron (de ${selNode.layer.total}) y la secuencia semanal.`)
                   : `Se muestran ${selNode.layer.nodes.length} de ${selNode.layer.total} neuronas: las que más aportaron a esta predicción.`}
               </p>
               {selNode.incoming.length > 0 && (

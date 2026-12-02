@@ -139,7 +139,8 @@ def test_recorrido_real_de_una_prediccion(client):
     t = client.get(url, headers=doc).json()
     assert abs(t["probability"] - alert["score"]) < 1e-3 and t["risk_level"] == alert["risk_level"] == "alto"
     assert [layer["id"] for layer in t["layers"]] == ["input", "projection", "temporal", "fusion", "heads"]
-    assert [len(layer["nodes"]) for layer in t["layers"]] == [8, 6, 6, 5, 4]
+    added = sum(n.get("added", False) for n in t["layers"][0]["nodes"])
+    assert added <= 1 and [len(layer["nodes"]) for layer in t["layers"]] == [8 + added, 6, 6, 5, 4]  # D61
     heads = t["layers"][-1]["nodes"]
     assert heads[2]["value"] == t["probability"] and all(h["value"] is None for i, h in enumerate(heads) if i != 2)
     ids = {layer["id"]: {n["index"] for n in layer["nodes"]} for layer in t["layers"]}
@@ -208,6 +209,71 @@ def test_cada_variable_llega_a_la_salida(client):
                 seen.add(cur)
                 frontier += [n for n in out.get(cur, []) if n not in seen]
             assert ("heads", 2) in seen, node["label"]
+
+
+def _reaches_head(t: dict, index: int) -> bool:
+    out: dict = {}
+    for e in t["edges"]:
+        out.setdefault((e["source_layer"], e["source"]), []).append((e["target_layer"], e["target"]))
+    frontier, seen = [("input", index)], set()
+    while frontier:
+        cur = frontier.pop()
+        seen.add(cur)
+        frontier += [n for n in out.get(cur, []) if n not in seen]
+    return ("heads", 2) in seen
+
+
+def test_el_factor_principal_siempre_se_dibuja(client):
+    """D61: el factor que más eleva el riesgo de cada estudiante está entre las entradas y llega a la salida."""
+    from app.modules.ml.trace import SHORT_LABELS
+
+    _approve(client)
+    doc = auth(client, "ANDINO", "docente@andino.demo")
+    checked = 0
+    for offering in client.get("/api/v1/offerings", headers=doc).json():
+        roster = client.get(f"/api/v1/offerings/{offering['id']}/enrollments", headers=doc).json()
+        for row in (r for r in roster if r["status"] == "active"):
+            t = client.get(f"/api/v1/ml/enrollments/{row['enrollment_id']}/trace", headers=doc).json()
+            if not t["factors"]:
+                continue
+            feature = t["factors"][0]["feature"]
+            inputs = t["layers"][0]["nodes"]
+            node = next((n for n in inputs if (n["label"].startswith("Secuencia") if feature == "recent_weeks"
+                                               else n["label"] == SHORT_LABELS[feature])), None)
+            assert node is not None, (row["student_name"], feature)
+            assert _reaches_head(t, node["index"]), (row["student_name"], feature)
+            assert all(not n.get("added") or n is node for n in inputs)  # solo se agrega el factor principal
+            checked += 1
+    assert checked >= 1
+
+
+def test_el_factor_principal_fuera_de_las_siete_se_agrega_con_su_camino():
+    """D61: si el factor principal no está entre las 7 de mayor aporte, va como 8.ª entrada con su camino real."""
+    from app.core.config import ROOT
+    from app.modules.ml import trace
+    from app.modules.ml.features import SEQ_WEEKS, TABULAR_FEATURES
+    from app.modules.ml.inference import RiskModel
+
+    model = RiskModel.load(ROOT / "ml/registry/riesgo-abandono/1.0.0/model.json")
+    tab = [0.2, 0.3, 0.4, 0.1, 0.5, 0.0, 0.2, 0.3, 0.4, 0.9, 1.0, 0.0, 0.0][:len(TABULAR_FEATURES)]
+    seq = [[0.2, 0.2, 0.1, 0.1]] * SEQ_WEEKS
+    base = trace.build(model, [tab], [seq])
+    shown = {n["index"] for n in base["layers"][0]["nodes"]}
+    outside = next(f for f in trace.SHORT_LABELS if TABULAR_FEATURES.index(f) not in shown)
+
+    t = trace.build(model, [tab], [seq], principal=outside)
+    inputs = t["layers"][0]["nodes"]
+    node = next(n for n in inputs if n["index"] == TABULAR_FEATURES.index(outside))
+    assert node["added"] is True and len(inputs) == len(base["layers"][0]["nodes"]) + 1
+    assert _reaches_head(t, node["index"])
+    assert abs(t["probability"] - base["probability"]) < 1e-12  # agregar una entrada no cambia la predicción
+    # Si ya estaba entre las 7, no se duplica ni se marca.
+    inside = trace.TABULAR_FEATURES[min(i for i in shown if i < len(TABULAR_FEATURES))]
+    same = trace.build(model, [tab], [seq], principal=inside)
+    assert len(same["layers"][0]["nodes"]) == len(base["layers"][0]["nodes"])
+    assert not any(n.get("added") for n in same["layers"][0]["nodes"])
+    # La secuencia ya tiene su nodo: "recent_weeks" no agrega nada.
+    assert len(trace.build(model, [tab], [seq], principal="recent_weeks")["layers"][0]["nodes"]) == len(shown)
 
 
 # ---------- importación de datasets (§11.5) ----------
