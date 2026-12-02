@@ -479,6 +479,9 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
   más alimentan a las tabulares, más la secuencia semanal. Si el factor principal del estudiante no está entre
   esas 7, se agrega como 8.ª entrada con su camino real, y «Camino correcto» y «Por turnos» empiezan por él (D61):
   el texto que lo nombra y el dibujo siempre coinciden.
+  Esa entrada lleva un anillo coral y el rótulo «factor principal». Si la variable en foco vale 0, su tramo hacia la
+  rama tabular va discontinuo y sin pulso, con la nota «Aporta por ausencia: el valor es 0», y «Pesos permitidos»
+  nunca oculta el camino en foco (D62).
 - Solo se dibujan conexiones que existen: la secuencia entra al bloque temporal, no a la rama tabular. El grosor es
   cuánto aportó; el verde sube la activación y el rosado la baja.
 - No crea una alerta y queda en la bitácora (`prediction.traced`). El estudiante no lo ve (D22).

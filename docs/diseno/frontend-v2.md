@@ -130,8 +130,13 @@ Respuesta a las dudas que implementación anotó el 01-02/12:
    - El texto y el dibujo deben coincidir siempre (§1).
    - Hace falta una prueba de API: el factor principal siempre está entre las entradas devueltas y tiene un camino hasta la salida.
 
+## 7. Factor principal con valor 0 y marca de la 8.ª entrada (D62, decidido el 02/12/2026)
+
+- **Tramo «por ausencia».** En «Camino correcto» y «Por turnos», si el factor en foco vale 0, la conexión entrada → rama tabular se dibuja **discontinua**, con el color de la capa de entrada y el grosor *provisional* de 1,5 px, para que se vea. Lleva una nota junto al rótulo de la variable: «Aporta por ausencia: el valor es 0». No lleva pulso, porque no hay señal real hacia delante. El resto del camino se dibuja como siempre.
+- **El camino en foco nunca se oculta.** El filtro «Pesos permitidos» no esconde las conexiones del camino de la variable en foco; solo filtra las demás.
+- **Marca de la 8.ª entrada.** La entrada agregada por D61 lleva un **anillo `accent`** (coral) alrededor del nodo y el rótulo «factor principal» bajo el nombre de la variable. El panel de la neurona conserva su texto actual.
+- Prueba: una E2E o unitaria comprueba que, con valor 0, el tramo existe, es discontinuo y no se oculta al subir «Pesos permitidos».
+
 ## Dudas para diseño
 
 *(Implementación anota aquí lo que no pueda resolver con este documento.)*
-
-1. **Primer tramo invisible cuando el factor principal vale 0** (D61, 02/12). El factor se explica por oclusión (cuánto baja el riesgo si la variable tomara su valor típico), pero en la red su aporte hacia delante es valor × peso. Si el valor es 0, por ejemplo «Consulta de contenidos 0.00» de Ana Flores en ML-301 con una política que prioriza «Avance del curso», el nodo se agrega y el camino se enciende desde la rama tabular, pero la conexión entrada → rama tabular tiene fuerza 0: se dibuja con el trazo mínimo (0,6 px, opacidad 0,25), casi no se ve, no lleva pulso y la oculta cualquier valor de «Pesos permitidos» mayor que 0. Se implementó así porque es el dato real. Opciones: (a) dejarlo así; (b) en «Camino correcto» y «Por turnos», dibujar ese tramo con un trazo distinto (p. ej., discontinuo) y una nota «aporta por ausencia: el valor es 0»; (c) que «Pesos permitidos» nunca oculte el camino en foco. Tampoco se distingue a simple vista la 8.ª entrada agregada: se ve igual que las demás y solo el panel de la neurona dice «Esta variable se agregó por ser el factor principal». ¿Lleva alguna marca?

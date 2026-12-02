@@ -121,3 +121,33 @@ test("el estudiante no ve el recorrido de su predicción (D22)", async ({ page }
   await expect(page.getByRole("img", { name: /^Arquitectura/ })).toBeVisible();
   await expect(page.getByLabel("Estudiante", { exact: true })).toHaveCount(0);
 });
+
+test("una variable en foco con valor 0 aporta «por ausencia» y no se oculta con el filtro (D62)", async ({ page }) => {
+  // Los datos E2E de Valeria no tienen variables en 0: se ajusta la respuesta del recorrido para fijar el caso.
+  // La primera entrada pasa a valer 0 (su aporte hacia la rama tabular es 0) y se marca como agregada (D61).
+  let label = "";
+  await page.route("**/api/v1/ml/enrollments/*/trace", async (route) => {
+    const response = await route.fetch();
+    const trace = await response.json();
+    const input = trace.layers[0].nodes[0];
+    label = input.label;
+    Object.assign(input, { value: 0, intensity: 0, added: true });
+    for (const e of trace.edges) if (e.source_layer === "input" && e.source === input.index) e.strength = 0;
+    await route.fulfill({ response, json: trace });
+  });
+  await traceValeria(page);
+  await expect(page.getByTestId("trace-principal-ring")).toHaveCount(1);
+  await expect(page.getByTestId("trace-principal-label")).toHaveText("factor principal");
+
+  await page.getByRole("button", { name: "Camino correcto" }).click();
+  await page.locator("#trace-guided-variable").selectOption({ label });
+  await expect(page.getByTestId("trace-focus")).toContainText(`Camino desde ${label} (0.00)`);
+  const absent = page.getByTestId("trace-absent-edge");
+  await expect(absent.first()).toBeAttached({ timeout: 8000 });
+  await expect(absent.first()).toHaveAttribute("stroke-dasharray", "4 3");
+  await expect(page.getByTestId("trace-absent-note")).toHaveText("Aporta por ausencia: el valor es 0");
+  // «Pesos permitidos» al máximo: el tramo del camino en foco sigue dibujado.
+  const before = await absent.count();
+  await page.getByTestId("trace-min-strength").fill("0.5");
+  await expect(absent).toHaveCount(before);
+});

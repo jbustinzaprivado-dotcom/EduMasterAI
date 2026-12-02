@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { Badge, Button, ErrorState, Skeleton, cx } from "../../components/ui";
 import { api } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
+import { edgeShown, isAbsentEdge } from "../../lib/traceFocus";
 import type { Architecture } from "./NeuralNetwork";
 
 /**
@@ -292,11 +293,16 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
   const focusIndex = turns ? turnOrder[turn] ?? null : focusing ? guidedVar ?? guidedDefault : null;
   const focus = focusIndex !== null ? reach.get(focusIndex) ?? null : null;
   const focusNode = focusIndex !== null ? inputs.find((n) => n.index === focusIndex) ?? null : null;
+  // D62: el camino en foco nunca se oculta con «Pesos permitidos», y si la variable en foco vale 0 su tramo hacia la
+  // rama tabular es «por ausencia» (aporte real 0): discontinuo y sin pulso.
+  const inFocusEdge = (k: number) => !!focus && focus.edges.has(k);
+  const shown = (e: TraceEdge, k: number) => edgeShown(e, minStrength, inFocusEdge(k));
+  const absent = (e: TraceEdge) => isAbsentEdge(e, focusIndex, focusNode?.value);
 
   // Señal en tránsito hacia la columna step + 1. Con una variable en foco, sus neuronas destino se encienden por
   // turnos (de arriba abajo); con todas, salen primero los pulsos que más aportan.
   const travelling = trace.edges.map((e, k) => ({ e, k }))
-    .filter(({ e, k }) => !done && e.strength >= minStrength
+    .filter(({ e, k }) => !done && shown(e, k)
       && layerIndex.get(e.target_layer) === step + 1 && (!focus || focus.edges.has(k)));
   const order = [...new Set(travelling.map(({ e }) => key(e.target_layer, e.target)))]
     .sort((a, b) => pos.get(a)![1] - pos.get(b)![1]);
@@ -318,8 +324,8 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
     const [layerId, idx] = selected.key.split(":");
     const layer = trace.layers.find((l) => l.id === layerId)!;
     const node = layer.nodes.find((n) => n.index === Number(idx))!;
-    const incoming = trace.edges.filter((e) => e.strength >= minStrength && e.target_layer === layerId && e.target === node.index).sort((a, b) => b.strength - a.strength);
-    const outgoing = trace.edges.filter((e) => e.strength >= minStrength && e.source_layer === layerId && e.source === node.index).sort((a, b) => b.strength - a.strength);
+    const incoming = trace.edges.filter((e, k) => shown(e, k) && e.target_layer === layerId && e.target === node.index).sort((a, b) => b.strength - a.strength);
+    const outgoing = trace.edges.filter((e, k) => shown(e, k) && e.source_layer === layerId && e.source === node.index).sort((a, b) => b.strength - a.strength);
     return { layer, node, incoming, outgoing };
   })() : null;
   const selLayer = selected?.kind === "layer" ? arch.layers.find((l) => l.id === selected.id) : null;
@@ -424,7 +430,7 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
             onChange={(e) => setMinStrength(Number(e.target.value))} />
           <span className="tabular-nums text-text">≥ {minStrength.toFixed(2)}</span>
           <span data-testid="trace-hidden-edges" className="text-muted">
-            {trace.edges.filter((e) => e.strength < minStrength).length} ocultas
+            {trace.edges.filter((e, k) => !shown(e, k)).length} ocultas
           </span>
         </label>
       </div>
@@ -461,15 +467,21 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
         {/* Conexiones reales: las ya recorridas se ven con su fuerza; las que recorre la señal ahora, tenues */}
         {trace.edges.map((e, k) => {
           const target = layerIndex.get(e.target_layer)!;
-          if (target > step + 1 || e.strength < minStrength) return null;
+          if (target > step + 1 || !shown(e, k)) return null;
           const from = pos.get(key(e.source_layer, e.source))!;
           const to = pos.get(key(e.target_layer, e.target))!;
           const mx = (from[0] + to[0]) / 2;
           const inFocus = !focus || focus.edges.has(k);
           const onPath = inFocus && (!selNode || selKey === key(e.source_layer, e.source) || selKey === key(e.target_layer, e.target));
           const moving = target === step + 1;
+          const d = `M${from[0]} ${from[1]}C${mx} ${from[1]} ${mx} ${to[1]} ${to[0]} ${to[1]}`;
+          if (absent(e)) {
+            // D62: tramo «por ausencia», con el color de la entrada y 1,5 px (provisional) para que se vea.
+            return <path key={k} d={d} fill="none" data-testid="trace-absent-edge" stroke={COLOR.input} strokeWidth={1.5}
+              strokeDasharray="4 3" strokeOpacity={moving ? 0.45 : onPath ? 0.9 : 0.35} />;
+          }
           return (
-            <path key={k} d={`M${from[0]} ${from[1]}C${mx} ${from[1]} ${mx} ${to[1]} ${to[0]} ${to[1]}`} fill="none"
+            <path key={k} d={d} fill="none"
               stroke={e.sign > 0 ? UP : DOWN} strokeWidth={0.6 + 2.6 * e.strength}
               strokeOpacity={!inFocus ? 0.05 : moving ? 0.14 : onPath ? 0.25 + 0.6 * e.strength : 0.08} />
           );
@@ -478,7 +490,7 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
         <g pointerEvents="none">
           {travelling.map(({ e, k }) => {
             const te = progress(e);
-            if (te <= 0 || te >= 1) return null;
+            if (te <= 0 || te >= 1 || absent(e)) return null; // sin señal real, sin pulso (D62)
             const [x, y] = onCurve(pos.get(key(e.source_layer, e.source))!, pos.get(key(e.target_layer, e.target))!, te);
             return <circle key={k} cx={x} cy={y} r={1.8 + 2.6 * e.strength} fill={e.sign > 0 ? UP : DOWN} fillOpacity={0.9} />;
           })}
@@ -507,6 +519,10 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
                     opacity={outOfFocus ? 0.15 : dim ? 0.3 : 1}>
                     <title>{`${node.label} · ${fmt(node.value)}`}</title>
                     {glow && <circle cx={x} cy={y} r={9 + 5 * node.intensity} fill={COLOR[layer.id]} fillOpacity={0.05 + 0.2 * node.intensity} />}
+                    {layer.id === "input" && node.added && (
+                      // D62: anillo coral de la entrada agregada por ser el factor principal (D61).
+                      <circle cx={x} cy={y} r={11.5} fill="none" stroke="var(--color-accent)" strokeWidth={2} data-testid="trace-principal-ring" />
+                    )}
                     <circle cx={x} cy={y} r={isSel ? 8.5 : 7} fill={planned || !lit ? "var(--color-surface)" : COLOR[layer.id]}
                       fillOpacity={planned || !lit ? 1 : 0.15 + 0.8 * node.intensity}
                       stroke={planned ? "var(--color-muted)" : COLOR[layer.id]} strokeWidth={isSel || layerSel ? 2.6 : 1.6}
@@ -528,11 +544,22 @@ export function TraceDiagram({ arch, trace, offeringId }: { arch: Architecture; 
         {inputs.map((node) => {
           const [x, y] = pos.get(key("input", node.index))!;
           const on = !focus || focusIndex === node.index;
+          const absentNote = !!focus && focusIndex === node.index && node.value === 0;
+          const notes = [node.added && "factor principal", absentNote && "Aporta por ausencia: el valor es 0"].filter(Boolean) as string[];
           return (
-            <text key={`in-${node.index}`} x={x - 14} y={y + 3.5} textAnchor="end" fontSize={10.5}
-              fill="var(--color-muted)" fillOpacity={on ? 1 : 0.45} fontWeight={focus && on ? 600 : 400}>
-              {node.label} <tspan fill={on ? "var(--color-text)" : "var(--color-muted)"}>{node.value?.toFixed(2)}</tspan>
-            </text>
+            <g key={`in-${node.index}`}>
+              <text x={x - 16} y={y + 3.5} textAnchor="end" fontSize={10.5}
+                fill="var(--color-muted)" fillOpacity={on ? 1 : 0.45} fontWeight={focus && on ? 600 : 400}>
+                {node.label} <tspan fill={on ? "var(--color-text)" : "var(--color-muted)"}>{node.value?.toFixed(2)}</tspan>
+              </text>
+              {notes.map((note, i) => (
+                <text key={note} x={x - 16} y={y + 15.5 + 11 * i} textAnchor="end" fontSize={9.5}
+                  data-testid={note === "factor principal" ? "trace-principal-label" : "trace-absent-note"}
+                  fill={note === "factor principal" ? "var(--color-accent)" : "var(--color-muted)"} fillOpacity={on ? 1 : 0.6}>
+                  {note}
+                </text>
+              ))}
+            </g>
           );
         })}
         {trace.layers.find((l) => l.id === "heads")!.nodes.map((node) => {
