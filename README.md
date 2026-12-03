@@ -4,7 +4,7 @@ Plataforma empresarial de aprendizaje inteligente: gestión académica, analíti
 supervisión humana. Proyecto académico grupal construido según la *Especificación funcional y técnica v1.0*
 (12-11-2026), citada como **§N**.
 
-> **Estado:** Fases 0 a 8 ✅ · 98 pruebas de API, 5 de ML, 8 de web y 27 E2E, con la CI en verde ·
+> **Estado:** Fases 0 a 8 ✅ · 112 pruebas de API, 5 de ML, 18 de web y 39 E2E, con la CI en verde ·
 > pendientes no bloqueantes: ranking aprendido (cabeza D) y escaneo de dependencias en la CI.
 > La hoja de ruta completa está en [docs/fase-0/backlog.md](docs/fase-0/backlog.md).
 
@@ -23,7 +23,7 @@ supervisión humana. Proyecto académico grupal construido según la *Especifica
 | Aprendizaje | El estudiante marca actividades; cada evento es idempotente y recalcula su progreso. |
 | Evaluaciones | Pesos que suman hasta 100 %, entregas con control de intentos y plazo, nota oficial del docente (0-20). |
 | Panel | KPIs académicos reales con variación, tendencia semanal, finalización, alertas abiertas y actividad. |
-| Modelo de IA | Riesgo de abandono: baselines vs. red con GRU, model card, calibración y aprobación por institución. |
+| Modelo de IA | Riesgo de abandono: baselines vs. red con GRU, model card, calibración y aprobación por institución. Al entrenar desde la web se elige el tamaño de la red (12/16 neuronas recomendado, D64); el entrenamiento web calibra bien (Platt por Newton) y usa el gradiente corregido de la GRU. El riesgo de una matrícula tardía se mide desde que la persona se matriculó (D65). |
 | Alertas | El docente ve el riesgo de sus estudiantes con los factores que lo explican y lo marca atendido o descartado. |
 | Recorrido de la red | El docente sigue una predicción real capa por capa, de un estudiante o del grupo, con la señal animada por las conexiones que más aportaron (D51, D52). |
 | Notificaciones en vivo | Campana con contador y avisos al instante (SSE): notas, evaluaciones, certificados, alertas. |
@@ -107,7 +107,7 @@ cd apps/api && .venv/Scripts/python -m pytest          # pruebas de la API
 cd apps/api && .venv/Scripts/python -m uvicorn app.main:app --reload
 cd apps/web && npm run dev                              # web en http://localhost:5173 (reenvía /api)
 cd apps/web && npm run typecheck && npm test
-cd apps/web && npm run build && npm run e2e              # 27 pruebas E2E (Edge en Windows, base aislada)
+cd apps/web && npm run build && npm run e2e              # 39 pruebas E2E (Edge en Windows, base aislada)
 cd ml && .venv/Scripts/python -m edumaster_ml.train      # reentrena (requiere ml/requirements.txt + torch)
 cd ml && .venv/Scripts/python -m pytest
 ```

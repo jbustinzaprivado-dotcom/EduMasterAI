@@ -148,24 +148,47 @@ def _metrics(y: np.ndarray, p: np.ndarray, threshold: float) -> dict:
 
 
 def _platt(logits: np.ndarray, y: np.ndarray) -> tuple[float, float]:
-    """Calibración Platt simple por Newton (§9.4), sobre validación, sin tocar entrenamiento."""
+    """Calibración Platt por Newton (§9.4), sobre validación, sin tocar entrenamiento.
+
+    Minimiza la log-loss de sigmoid(a·z + b). Gradiente y hessiana son los de la log-loss
+    (g = Σ(p−y)·[z, 1], H = Σ p(1−p)·[z, 1][z, 1]ᵀ), que es convexa: Newton converge a la solución única.
+    La versión anterior usaba otra hessiana y podía divergir (a≈17, b≈17 con logits ya calibrados).
+    Cada paso se acorta a la mitad hasta que la pérdida baja (búsqueda de línea), así no se pasa de largo.
+    """
+    z = np.asarray(logits, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    ridge = 1e-6 * len(z)
+
+    def loss(a: float, b: float) -> float:
+        s = a * z + b  # log-loss estable: log(1 + e^s) − y·s
+        return float(np.sum(np.logaddexp(0.0, s) - y * s)) + 0.5 * ridge * (a - 1.0) ** 2
+
     a, b = 1.0, 0.0
-    for _ in range(40):
-        p = _sigmoid(a * logits + b)
+    current = loss(a, b)
+    for _ in range(100):
+        p = _sigmoid(a * z + b)
         w = p * (1 - p)
-        g_a = float(np.sum(w * (p - y) * logits)) + 1e-4 * a
-        g_b = float(np.sum(w * (p - y))) + 1e-4 * b
-        h_aa = float(np.sum(w * (1 - 2 * p) * logits ** 2)) + 1e-4
-        h_bb = float(np.sum(w * (1 - 2 * p))) + 1e-4
-        h_ab = float(np.sum(w * (1 - 2 * p) * logits))
+        g_a = float(np.sum((p - y) * z)) + ridge * (a - 1.0)
+        g_b = float(np.sum(p - y))
+        h_aa = float(np.sum(w * z * z)) + ridge
+        h_bb = float(np.sum(w)) + 1e-9
+        h_ab = float(np.sum(w * z))
         det = h_aa * h_bb - h_ab ** 2
-        if abs(det) < 1e-12:
+        if det <= 1e-12:
             break
         da = (h_bb * g_a - h_ab * g_b) / det
         db = (h_aa * g_b - h_ab * g_a) / det
-        a -= np.clip(da, -1, 1)
-        b -= np.clip(db, -1, 1)
-        if abs(da) + abs(db) < 1e-6:
+        step = 1.0
+        while step > 1e-6:
+            new = loss(a - step * da, b - step * db)
+            if new <= current:
+                break
+            step /= 2
+        else:
+            break
+        a, b = a - step * da, b - step * db
+        improved, current = current - new, new
+        if improved < 1e-10 and abs(step * da) + abs(step * db) < 1e-8:
             break
     return float(a), float(b)
 
@@ -209,14 +232,27 @@ def _train_logistic(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray
 
 
 def train(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], version: str,
-          source: str, sheet: dict | None = None, kind: str = "logistic") -> tuple[dict, dict, dict]:
-    """Entrena el tipo elegido y devuelve (spec, model_card, métricas de prueba)."""
+          source: str, sheet: dict | None = None, kind: str = "logistic",
+          hidden: int | None = None, fusion: int | None = None) -> tuple[dict, dict, dict]:
+    """Entrena el tipo elegido y devuelve (spec, model_card, métricas de prueba).
+
+    `hidden` y `fusion` (solo para la red) fijan las neuronas por capa; si faltan se usa el tamaño recomendado."""
+    architecture = None
     if kind == "multitask_gru":
-        from app.modules.ml.gru_train import train_gru
-        spec, validation, test, history = train_gru(arrays)
+        from app.modules.ml.gru_train import DEFAULT_FUSION, DEFAULT_HIDDEN, train_gru
+        hidden = DEFAULT_HIDDEN if hidden is None else hidden
+        fusion = DEFAULT_FUSION if fusion is None else fusion
+        spec, validation, test, history = train_gru(arrays, hidden, fusion)
+        architecture = {**spec["architecture"],
+                        "recommended": hidden == DEFAULT_HIDDEN and fusion == DEFAULT_FUSION,
+                        "parameters": int(sum(np.asarray(v).size for v in spec["weights"].values()))}
         criterion = "Red multitarea con GRU entrenada desde la web (§9.1), comparada contra el baseline."
-        limitations = ["Entrenada con NumPy desde la web; se publica solo tras aprobación humana (§9.6)."]
+        limitations = ["Entrenada con NumPy desde la web; se publica solo tras aprobación humana (§9.6).",
+                       f"Tamaño: {hidden} neuronas por rama y {fusion} en la fusión"
+                       + (" (recomendado)." if architecture["recommended"] else " (experimental, no el recomendado).")]
     elif kind == "logistic":
+        if hidden is not None or fusion is not None:
+            raise AppError(422, "validation_error", "La regresión logística no tiene capas ocultas: no indiques neuronas.")
         spec, validation, test, history = _train_logistic(arrays)
         criterion = "Baseline logístico entrenado con datos verificados (§9.1)."
         limitations = ["Modelo logístico: sin capas ocultas (§9.1).",
@@ -242,4 +278,6 @@ def train(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], version
         "segments_test": {}, "calibration_test": [],
         "limitations": limitations, "training_history": history,
     }
+    if architecture:
+        card["architecture"] = architecture
     return spec, card, test

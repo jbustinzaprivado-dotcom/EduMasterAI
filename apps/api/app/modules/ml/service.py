@@ -118,10 +118,22 @@ def retire(db: Session, version: ModelVersion, organization_id: uuid.UUID, actor
            body=f"Motivo: {reason}. No se generarán alertas nuevas hasta aprobar otra versión.", link="/modelos")
 
 
-def features_for(db: Session, enrollment: Enrollment, t: datetime) -> tuple[list[float], list[list[float]]]:
-    """Variables de una matrícula en el instante t, desde la base (mismo cálculo que en el entrenamiento)."""
+def effective_start(enrollment: Enrollment) -> datetime:
+    """Inicio efectivo de una matrícula (D65): quien llega con el curso empezado se mide desde su matrícula."""
     offering: CourseOffering = enrollment.offering
-    ctx = EnrollmentContext(starts_on=offering.starts_on, ends_on=offering.ends_on, level=offering.course.level,
+    return max(offering.starts_on, enrollment.enrolled_at) if enrollment.enrolled_at else offering.starts_on
+
+
+def features_for(db: Session, enrollment: Enrollment, t: datetime) -> tuple[list[float], list[list[float]]]:
+    """Variables de una matrícula en el instante t, desde la base (mismo cálculo que en el entrenamiento).
+
+    D65: la inactividad y el atraso se miden desde el inicio efectivo `max(inicio del curso, matrícula)` y no
+    cuentan las evaluaciones vencidas antes de esa fecha. En el simulador ambas fechas coinciden, así que las
+    variables de entrenamiento no cambian y `features.compute` queda igual.
+    """
+    offering: CourseOffering = enrollment.offering
+    start = effective_start(enrollment)
+    ctx = EnrollmentContext(starts_on=start, ends_on=offering.ends_on, level=offering.course.level,
                             required_ids=required_activity_ids(db, offering.course_id))
     events = [
         EventRec(e.occurred_at, e.event_type, e.duration_seconds, e.activity_id)
@@ -130,6 +142,8 @@ def features_for(db: Session, enrollment: Enrollment, t: datetime) -> tuple[list
     ]
     assessments = []
     for a in db.scalars(select(Assessment).where(Assessment.offering_id == offering.id)):
+        if a.due_at < start:
+            continue  # venció antes de que la persona llegara al curso (D65)
         attempts = list(db.scalars(select(AssessmentAttempt).where(
             AssessmentAttempt.assessment_id == a.id, AssessmentAttempt.student_id == enrollment.student_id
         ).order_by(AssessmentAttempt.attempt_no)))

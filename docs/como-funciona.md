@@ -102,6 +102,23 @@ para encontrar rápido qué pasó.
 8. **Ver la red por dentro:** como una radiografía, el docente elige a un estudiante (o a todo el grupo) y ve
    cómo sus datos reales cruzan la red capa por capa hasta la probabilidad final. Puede seguir una variable a
    la vez, neurona por neurona, para explicar de dónde salió el resultado (D51-D53).
+   - **Colores:** verde = esa conexión sube la activación siguiente; rojo/rosado = la baja. No significan error ni
+     riesgo alto, y no cortan la señal: en el último tramo, rojo es una vía que **baja** el riesgo (por ejemplo,
+     buenas notas). Las rojas permiten representar lo que protege.
+   - **Caminos:** de cada neurona se dibujan sus 2 fuentes y sus 2 destinos con más aporte (|peso × valor|). Al hacer
+     clic en una neurona solo se resaltan sus conexiones directas (un paso), por eso parecen «terminar»; el camino
+     completo se ve con «Camino correcto» o «Por turnos». Todas las neuronas calculan a la vez; ninguna «gana».
+9. **Tamaño de la red:** al entrenar desde la web se puede elegir cuántas neuronas tiene la red (de 2 a 64 por
+   capa). El sistema recomienda **12 por rama y 16 en la fusión** porque, al probar tamaños de 2 a 48, más neuronas
+   no mejoraron el resultado ni con los datos DEMO ni con un dataset público real (OULAD); 12/16 rinde como 24/32 con
+   un tercio de los parámetros (D64). Se elige el ancho, no la cantidad de capas.
+10. **Quien llega tarde al curso:** el riesgo se mide desde que la persona se matriculó, no desde el inicio del curso
+    (D65). Antes, alguien matriculado hoy en un curso con 60 días de avance salía con ~80 % («lleva dos meses sin
+    conectarse»); ahora sale con ~14-19 %, como un primer día. Límite: el modelo se entrenó con matrículas que ya
+    tenían actividad, así que para quien aún no hizo nada el resultado es una estimación razonable, no validada.
+11. **Datos de práctica y datos reales:** el modelo publicado se entrenó con datos sintéticos. Aplicado sin reentrenar
+    a datos reales públicos (OULAD) su PR-AUC cae de 0,51 (reentrenado con esos datos) a 0,31: antes de usarlo con
+    una población real hay que reentrenarlo con ella.
 
 ## 10. Recomendaciones e IA Tutor: un GPS de estudio
 
@@ -179,12 +196,14 @@ para encontrar rápido qué pasó.
 
 ## 17. Cómo se comprueba que funciona
 
-- **104 pruebas automáticas de la API**: login, robo de sesión, permisos, aislamiento entre instituciones,
+- **112 pruebas automáticas de la API**: login, robo de sesión, permisos, aislamiento entre instituciones,
   bitácora, cursos, eventos idempotentes, entregas, notas, panel, aprobación del modelo, predicción, revisión,
   recomendaciones, notificaciones en vivo, certificados, mapa, comunidad, rutas, analítica, habilidades, lecciones y contraseñas.
+  Incluyen el tamaño configurable de la red, que la calibración Platt converja, un **chequeo de gradiente numérico** de
+  la GRU (la retropropagación calculada a mano coincide con la derivada medida) y el riesgo de una matrícula tardía.
 - **5 pruebas de ML**: sin fuga de información, definición de la etiqueta, simulación reproducible y
   NumPy = PyTorch.
-- **34 pruebas E2E (Playwright)**: un navegador real recorre la web como lo haría una persona: inicia sesión, marca
+- **39 pruebas E2E (Playwright)**: un navegador real recorre la web como lo haría una persona: inicia sesión, marca
   actividades, pide ayuda al IA Tutor, recibe una nota en vivo mientras otro navegador califica, aprueba el modelo,
   verifica un certificado sin sesión, exporta analítica y valida una competencia. También revisa accesibilidad
   en ambos temas, el botón de tema y que el Resumen no tenga desplazamiento horizontal (en celular, 1024 y 1366 px).

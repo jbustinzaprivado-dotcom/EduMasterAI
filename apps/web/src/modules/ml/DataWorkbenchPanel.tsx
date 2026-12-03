@@ -58,6 +58,9 @@ interface TrainingRunOut {
 
 type Source = "catalog" | "imported";
 const STEPS = ["Origen", "Validar", "Entrenar", "Aprobar"] as const;
+
+/** Tamaño recomendado de la red y límites para experimentar (D64). */
+interface TrainingOptions { hidden: number; fusion: number; min_units: number; max_units: number; reason: string }
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : "No se pudo completar la acción.");
 
 /** Asistente de cuatro pasos: §11.5 analiza, §9.1 entrena, §9.6 aprueba. Nada se publica automáticamente. */
@@ -76,12 +79,15 @@ export function DataWorkbenchPanel() {
   const [confirming, setConfirming] = useState(false);
   const [showAllRuns, setShowAllRuns] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  // Neuronas elegidas por el usuario; null = usar el tamaño recomendado que informa la API.
+  const [size, setSize] = useState<{ hidden: string; fusion: string } | null>(null);
 
   const schema = useQuery({ queryKey: ["ml", "dataset-schema"], queryFn: () => api<DatasetSchema>("/ml/datasets/schema") });
   const catalog = useQuery({ queryKey: ["ml", "dataset-catalog"], queryFn: () => api<CatalogItem[]>("/ml/datasets/catalog") });
   const imports = useQuery({ queryKey: ["ml", "dataset-imports"], queryFn: () => api<DatasetImportOut[]>("/ml/datasets/imports") });
   const runs = useQuery({ queryKey: ["ml", "training-runs"], queryFn: () => api<TrainingRunOut[]>("/ml/training-runs") });
   const models = useQuery({ queryKey: ["ml", "models"], queryFn: () => api<ModelOut[]>("/ml/models") });
+  const options = useQuery({ queryKey: ["ml", "training-options"], queryFn: () => api<TrainingOptions>("/ml/training-options") });
 
   const importSheet = useMutation({
     mutationFn: () => {
@@ -104,7 +110,8 @@ export function DataWorkbenchPanel() {
   });
 
   const train = useMutation({
-    mutationFn: (body: { source: Source; kind: "logistic" | "multitask_gru"; version?: string; imported_id?: string; note?: string }) =>
+    mutationFn: (body: { source: Source; kind: "logistic" | "multitask_gru"; version?: string; imported_id?: string; note?: string;
+      hidden?: number; fusion?: number }) =>
       api<TrainingRunOut>("/ml/training-runs", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => {
       setLocalError(null);
@@ -166,12 +173,27 @@ export function DataWorkbenchPanel() {
   const errorDetails = error instanceof ApiError ? error.body.details : null;
 
   const go = (next: number) => { setLocalError(null); setStep(next); };
+  const opts = options.data;
+  const hiddenText = size?.hidden ?? (opts ? String(opts.hidden) : "");
+  const fusionText = size?.fusion ?? (opts ? String(opts.fusion) : "");
+  const hiddenN = Number(hiddenText);
+  const fusionN = Number(fusionText);
+  const inRange = (n: number) => !!opts && Number.isInteger(n) && n >= opts.min_units && n <= opts.max_units;
+  const sizeValid = kind !== "multitask_gru" || (inRange(hiddenN) && inRange(fusionN));
+  const isRecommended = !!opts && hiddenN === opts.hidden && fusionN === opts.fusion;
+  const editSize = (field: "hidden" | "fusion", value: string) =>
+    setSize({ hidden: hiddenText, fusion: fusionText, [field]: value });
+  const gruSize = kind === "multitask_gru" && opts ? { hidden: hiddenN, fusion: fusionN } : {};
   const startTraining = () => {
     setLocalError(null);
+    if (!sizeValid) {
+      setLocalError(`Las neuronas deben ser enteros entre ${opts?.min_units} y ${opts?.max_units}.`);
+      return;
+    }
     if (source === "catalog" && selectedVersion) {
-      train.mutate({ source: "catalog", kind, version: selectedVersion, note: "Entrenamiento desde catálogo DEMO" });
+      train.mutate({ source: "catalog", kind, version: selectedVersion, note: "Entrenamiento desde catálogo DEMO", ...gruSize });
     } else if (source === "imported" && selectedImport) {
-      train.mutate({ source: "imported", kind, imported_id: selectedImport, note: "Entrenamiento con datos verificados" });
+      train.mutate({ source: "imported", kind, imported_id: selectedImport, note: "Entrenamiento con datos verificados", ...gruSize });
     }
   };
 
@@ -349,6 +371,40 @@ export function DataWorkbenchPanel() {
                 <p className="mt-1 text-muted">Interpretable y rápido; sin capas ocultas. Útil como comparación obligatoria (§9.1).</p>
               </button>
             </div>
+            {kind === "multitask_gru" && opts && (
+              <div data-testid="gru-size" className="mb-3 rounded-xl border border-line p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium">Tamaño de la red</p>
+                  <Badge tone={isRecommended ? "teal" : "warning"}>{isRecommended ? "Recomendado" : "Experimental"}</Badge>
+                </div>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label" htmlFor="gru-hidden">Neuronas por rama (tabular y temporal)</label>
+                    <input id="gru-hidden" data-testid="gru-hidden" type="number" inputMode="numeric" className="field"
+                      min={opts.min_units} max={opts.max_units} step={1} value={hiddenText}
+                      onChange={(e) => editSize("hidden", e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="gru-fusion">Neuronas de la fusión compartida</label>
+                    <input id="gru-fusion" data-testid="gru-fusion" type="number" inputMode="numeric" className="field"
+                      min={opts.min_units} max={opts.max_units} step={1} value={fusionText}
+                      onChange={(e) => editSize("fusion", e.target.value)} />
+                  </div>
+                </div>
+                <p className="mt-2 text-muted">
+                  {opts.reason} Permitido: {opts.min_units} a {opts.max_units} neuronas por capa.
+                </p>
+                {!sizeValid && (
+                  <p role="alert" className="mt-1 text-danger">Usa enteros entre {opts.min_units} y {opts.max_units}.</p>
+                )}
+                {!isRecommended && (
+                  <Button variant="ghost" className="mt-2 px-2 py-1 text-xs" data-testid="gru-size-reset"
+                    onClick={() => setSize(null)}>
+                    Volver al recomendado ({opts.hidden} / {opts.fusion})
+                  </Button>
+                )}
+              </div>
+            )}
             <div className="rounded-xl border border-line bg-surface-2/50 p-4">
               <p className="text-sm font-medium">{datasetLabel}</p>
               <p className="mt-1 text-xs text-muted">
@@ -357,12 +413,13 @@ export function DataWorkbenchPanel() {
                   : `${chosenImport?.rows.toLocaleString("es-PE")} filas verificadas · ${chosenImport?.course_code ?? "global"} · SHA ${chosenImport?.sha256.slice(0, 14)}…`}
               </p>
               <p className="mt-2 text-xs text-muted">
-                Se entrenará una <b>{kind === "multitask_gru" ? "red GRU con BPTT" : "regresión logística"}</b> con
+                Se entrenará una <b>{kind === "multitask_gru"
+                  ? `red GRU con BPTT (${hiddenText} / ${hiddenText} / ${fusionText} neuronas)` : "regresión logística"}</b> con
                 split temporal y calibración Platt. El resultado será una versión candidata con métricas;
                 <b> no se publica</b> ni cambia el modelo activo (§9.1).
               </p>
               <Button className="mt-3" data-testid={source === "catalog" ? "train-catalog" : "train-imported"}
-                icon={Play} loading={train.isPending} onClick={startTraining}>
+                icon={Play} loading={train.isPending} disabled={!sizeValid} onClick={startTraining}>
                 Entrenar versión candidata
               </Button>
             </div>
@@ -396,7 +453,8 @@ export function DataWorkbenchPanel() {
                 <div>
                   <p className="text-sm font-medium">Candidato {train.data?.model_version}</p>
                   <p className="text-muted">
-                    Dataset {train.data?.dataset_version} · {kind === "multitask_gru" ? "GRU 5 capas" : "Logístico 2 capas"}
+                    Dataset {train.data?.dataset_version} · {kind === "multitask_gru"
+                      ? `GRU 5 capas · ${hiddenText}/${hiddenText}/${fusionText} neuronas` : "Logístico 2 capas"}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1">

@@ -357,6 +357,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 5. **Calibración Platt** (D25): un 70 % significa de verdad un 70 %. El umbral de alerta se elige en validación con recall ≥ 0,6.
 6. **Regla de publicación** (D26): la red solo se elige si supera al baseline logístico en PR-AUC de validación sin empeorar el Brier. Ganó por poco: 0,625 contra 0,610 en prueba. Su ROC-AUC es del 86,6 %.
 7. **Model card.** Recoge métricas por segmento, calibración, limitaciones y el historial de entrenamiento.
+8. **Datos sintéticos frente a reales.** Con el dataset público OULAD (29 228 matrículas reales) la misma red reentrenada vence a la logística, pero el modelo sintético v1.0.0 aplicado sin reentrenar cae de 0,51 a 0,31 de PR-AUC: no transfiere bien y debe reentrenarse con la población real antes de usarse con ella.
 
 **Código.** `ml/src/edumaster_ml/` (`generate.py`, `train.py`), `ml/registry/` (pesos y model card), `ml/tests/`.
 
@@ -379,12 +380,15 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 **Cómo funciona.**
 1. **Separación de funciones** (D23): el ML Engineer registra la versión y la administración de **cada institución** la revisa y la aprueba.
 2. **Inferencia.** La API calcula con **NumPy** usando los pesos exportados (D24), sin PyTorch en el servidor. Una prueba verifica que NumPy da lo mismo que PyTorch.
+   Cada matrícula se mide desde su **inicio efectivo** `max(inicio del curso, fecha de matrícula)` (D65, `service.features_for`): la inactividad y el atraso se cuentan desde ahí y no entran las evaluaciones vencidas antes. Así, quien se matricula hoy en un curso empezado hace 60 días sale con ~14-19 % y no con ~80 %. No cambia el cálculo de variables del entrenamiento (en el simulador ambas fechas coinciden), así que no hubo que reentrenar. Límite: una matrícula sin actividad está fuera de la población de entrenamiento; su riesgo es una extrapolación razonable.
 3. **Alertas.** El docente ve el riesgo de sus estudiantes con los **factores que lo explican** y lo marca como atendido o descartado, siempre con una nota.
 4. **El estudiante no ve su propio puntaje** (D22), para no etiquetarlo.
 5. **Vuelta atrás** (D44): **Retirar** el modelo exige un motivo y queda auditado. Desde ese momento no salen alertas nuevas, el historial se conserva y la red vuelve al estado "Diseño".
 6. **Datasets y entrenamiento desde la web** (integrado el 01/12 desde la copia del 30/11). La página Modelos de IA separa **Publicado** y **Candidatos** y trae un asistente de 4 pasos (Origen → Validar → Entrenar → Aprobar):
    - **Origen:** el catálogo DEMO (6 versiones v1…v6 con semilla, ficha y SHA-256) o una **ficha importada** (`.datasheet.json` y sus filas, con el esquema validado y la huella verificada). Importar no publica nada.
-   - **Entrenar:** la API entrena un baseline logístico con NumPy (`ml/training.py`, `ml/gru_train.py`) y lo registra como **versión candidata** con sus métricas. Nunca publica: sigue haciendo falta la aprobación humana.
+   - **Entrenar:** la API entrena un baseline logístico o la red GRU con NumPy (`ml/training.py`, `ml/gru_train.py`) y lo registra como **versión candidata** con sus métricas. Nunca publica: sigue haciendo falta la aprobación humana.
+   - **Tamaño de la red (D64):** con «Red GRU», el paso 3 muestra el recuadro «Tamaño de la red» con «Neuronas por rama (tabular y temporal)» y «Neuronas de la fusión compartida», precargados desde `GET /api/v1/ml/training-options` (permiso `ml.read`: recomendado 12/16, límites 2-64 y el motivo). Una etiqueta indica **Recomendado** o **Experimental**, el botón «Volver al recomendado (12 / 16)» lo restaura y fuera de rango el botón Entrenar se deshabilita. Con la logística el recuadro no aparece (enviar neuronas da 422). La model card guarda `architecture` (`tab`, `gru`, `fusion`, `recommended`, `parameters`) y la auditoría `model.trained` también. La vista de capas lee el tamaño real de los pesos. Se eligió 12/16 porque de 2 a 48 neuronas el PR-AUC de prueba queda dentro del ruido (DEMO y OULAD) y rinde como 24/32 con un tercio de los parámetros; no se pueden agregar ni quitar capas.
+   - **Correcciones del entrenamiento web (D64):** la calibración `_platt` ahora usa Newton con la hessiana de la log-loss y búsqueda de línea (antes divergía y saturaba las probabilidades, con umbral 0,99), y la retropropagación de la GRU toma el gradiente de la compuerta r después de la derivada de tanh. El modelo publicado v1.0.0 (PyTorch) no estaba afectado.
    - **Plantillas por nivel y política de riesgo por curso** (`ml/templates.py`), visibles para el docente; no cambian la predicción.
    - Permisos nuevos `dataset.import` y `dataset.template.manage`. Migraciones 0011-0013.
    - La red dibuja la topología **del modelo en uso** (un baseline logístico no se dibuja como la GRU) y los estados que la interfaz distingue los envía la API.
@@ -476,7 +480,7 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
   El control «Pesos permitidos» oculta conexiones débiles de la vista; no edita el modelo.
 - La API repite la propagación hacia delante con los datos actuales y guarda la activación de cada capa. La
   probabilidad final es la misma que da el modelo publicado (una prueba lo verifica).
-- Como no caben 24 + 24 + 32 neuronas, se muestran **las que más aportaron**, de la salida hacia atrás: las 5 de
+- Como no caben todas las neuronas (24 + 24 + 32 en v1.0.0; con un candidato web, el tamaño real que se lee de sus pesos, D64), se muestran **las que más aportaron**, de la salida hacia atrás: las 5 de
   fusión que más empujan la salida, las 6 tabulares y 6 temporales que más alimentan a esas, y las 7 variables que
   más alimentan a las tabulares, más la secuencia semanal. Si el factor principal del estudiante no está entre
   esas 7, se agrega como 8.ª entrada con su camino real, y «Camino correcto» y «Por turnos» empiezan por él (D61):
@@ -564,10 +568,10 @@ Navegador ──HTTPS──▶ Cloudflare Tunnel ──▶ API FastAPI (puerto 8
 
 | Nivel | Qué cubre | Herramienta |
 |---|---|---|
-| API (104 pruebas) | Reglas de negocio, permisos, aislamiento, IA, seguridad, respaldo | pytest, sobre SQLite y PostgreSQL |
+| API (112 pruebas) | Reglas de negocio, permisos, aislamiento, IA (incluye tamaño de la red, convergencia de Platt, chequeo de gradiente numérico de la GRU y matrícula tardía, D64-D65), seguridad, respaldo | pytest, sobre SQLite y PostgreSQL |
 | ML | Sin fuga de datos, etiqueta correcta, NumPy = PyTorch | pytest |
-| Web (8 pruebas) | Componentes y formato seguro del texto | Vitest |
-| E2E (27 recorridos) | La web real en un navegador: login, permisos, accesibilidad (axe), móvil, notas en vivo entre dos navegadores, IA, recorrido de la red, certificados, analítica, operación y rollback | Playwright (D35) |
+| Web (18 pruebas) | Componentes y formato seguro del texto | Vitest |
+| E2E (39 recorridos) | La web real en un navegador: login, permisos, accesibilidad (axe), móvil, notas en vivo entre dos navegadores, IA, tamaño de la red en el asistente, recorrido de la red, certificados, analítica, operación y rollback | Playwright (D35) |
 
 La CI de GitHub ejecuta los cuatro grupos en cada cambio.
 

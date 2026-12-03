@@ -2,6 +2,10 @@
 
 Produce pesos con el mismo formato que `RiskModel` consume en inferencia.
 No usa PyTorch: implementa la propagación y la retropropagación de la GRU (BPTT).
+
+El tamaño de las capas es configurable desde la web (experimentación): neuronas de la rama tabular y del bloque
+temporal (`hidden`) y de la fusión compartida (`fusion`). La inferencia y el recorrido de la red leen el tamaño
+de los propios pesos, así que cualquier tamaño válido se sirve igual.
 """
 
 from __future__ import annotations
@@ -11,12 +15,18 @@ import numpy as np
 from app.core.errors import AppError
 from app.modules.ml.training import _metrics, _platt, _pr_auc, _sigmoid
 
-H = 24
-F = 32
+# Tamaño predefinido = el recomendado por los experimentos (docs/bitacora.md, D64). Entre 4 y 48 neuronas por rama
+# el PR-AUC de prueba queda dentro del ruido; 12/16 rinde como 24/32 con un tercio de los parámetros.
+DEFAULT_HIDDEN = 12
+DEFAULT_FUSION = 16
+MIN_UNITS, MAX_UNITS = 2, 64
+DEFAULT_REASON = ("Recomendado: 12 neuronas por rama y 16 en la fusión. Con los datos DEMO y con el dataset público "
+                  "OULAD rinde igual que 24/32 con un tercio de los parámetros; redes más grandes no mejoraron.")
 EPS = 1e-5
 
 
-def _init(rng: np.random.Generator) -> dict:
+def _init(rng: np.random.Generator, hidden: int = DEFAULT_HIDDEN, fusion: int = DEFAULT_FUSION) -> dict:
+    H, F = hidden, fusion
     return {
         "tab.weight": rng.normal(0, np.sqrt(2 / 13), (H, 13)),
         "tab.bias": np.zeros(H),
@@ -34,6 +44,7 @@ def _init(rng: np.random.Generator) -> dict:
 
 
 def _forward(w: dict, x: np.ndarray, seq: np.ndarray):
+    H = w["gru.weight_hh"].shape[1]
     tab = np.maximum(0, x @ w["tab.weight"].T + w["tab.bias"])
     h = np.zeros((len(x), H))
     steps = []
@@ -57,6 +68,7 @@ def _forward(w: dict, x: np.ndarray, seq: np.ndarray):
 
 
 def _backward(w: dict, cache: dict, y: np.ndarray, n: int) -> dict:
+    H = w["gru.weight_hh"].shape[1]
     dlogit = ((_sigmoid(cache["logits"]) - y) / n)[:, None]
     grads = {k: np.zeros_like(v) for k, v in w.items()}
     grads["head.weight"] = dlogit.T @ cache["fused"]
@@ -87,7 +99,8 @@ def _backward(w: dict, cache: dict, y: np.ndarray, n: int) -> dict:
         dgh = np.zeros_like(gh)
         dgi[:, 2 * H:] = dn * (1 - nn ** 2)
         dgh[:, 2 * H:] = dgi[:, 2 * H:] * r
-        dr = dn * gh[:, 2 * H:] * r * (1 - r)
+        # n = tanh(gi_n + r·gh_n): la compuerta r recibe el gradiente DESPUÉS de la derivada de tanh.
+        dr = dgi[:, 2 * H:] * gh[:, 2 * H:] * r * (1 - r)
         dgi[:, :H] = dr
         dgh[:, :H] = dr
         dzs = dz * z * (1 - z)
@@ -115,14 +128,18 @@ def _adam(w: dict, grads: dict, state: dict, step: int, lr: float = 0.01) -> Non
         w[key] -= lr * mh / (np.sqrt(vh) + 1e-8)
 
 
-def train_gru(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]) -> tuple[dict, dict, dict, list]:
+def train_gru(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], hidden: int = DEFAULT_HIDDEN,
+              fusion: int = DEFAULT_FUSION) -> tuple[dict, dict, dict, list]:
+    for name, value in (("hidden", hidden), ("fusion", fusion)):
+        if not isinstance(value, int) or not MIN_UNITS <= value <= MAX_UNITS:
+            raise AppError(422, "validation_error", f"{name} debe ser un entero entre {MIN_UNITS} y {MAX_UNITS}.")
     tab, seq, y, splits = arrays
     tr, va, te = splits == "train", splits == "val", splits == "test"
     if not (tr.any() and va.any() and te.any()):
         raise AppError(422, "validation_error", "El dataset debe tener filas train, val y test.")
     x, seq_tr, y_tr = tab[tr], seq[tr], y[tr]
     rng = np.random.default_rng(2026)
-    w = _init(rng)
+    w = _init(rng, hidden, fusion)
     state = {"m": {k: np.zeros_like(v) for k, v in w.items()},
              "v": {k: np.zeros_like(v) for k, v in w.items()}}
     history = []
@@ -152,5 +169,6 @@ def train_gru(arrays: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]) -> 
         "reference_sequence": np.median(seq[tr], axis=0).round(6).tolist(),
         "weights": {k: v.round(6).tolist() for k, v in w.items()},
         "feature_schema_version": 1,
+        "architecture": {"tab": hidden, "gru": hidden, "fusion": fusion},
     }
     return spec, validation, test, history

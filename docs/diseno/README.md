@@ -19,3 +19,4 @@ Reglas:
 | Archivo | Tema | Estado |
 |---|---|---|
 | [frontend-v2.md](frontend-v2.md) | Tema claro/oscuro, estilo editorial y dashboard sin desplazamiento horizontal (D57-D59) | Decidido |
+| [riesgo-matricula-nueva.md](riesgo-matricula-nueva.md) | Riesgo de una matrícula nueva medido desde la matrícula (D65) | Decidido |

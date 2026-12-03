@@ -522,3 +522,216 @@ def test_politica_del_curso_es_visible_y_no_cambia_la_prediccion(client):
     assert client.get(url, headers=doc).json()["weights"] != {key: 1.8}
     doc2 = auth(client, "ANDINO", "docente2@andino.demo")
     assert client.put(url, json=body, headers=doc2).status_code == 404
+
+
+def test_tamano_de_la_red_configurable_con_valor_recomendado(client):
+    """D64: el ML Engineer elige las neuronas de cada capa; sin elegir, se usa el tamaño recomendado (12/16)."""
+    ml = auth(client, "ANDINO", "ml@andino.demo")
+    admin = auth(client, "ANDINO", "admin@andino.demo")
+    opts = client.get("/api/v1/ml/training-options", headers=ml).json()
+    assert (opts["hidden"], opts["fusion"], opts["min_units"], opts["max_units"]) == (12, 16, 2, 64)
+    assert "Recomendado" in opts["reason"]
+    catalog = client.get("/api/v1/ml/datasets/catalog", headers=ml).json()
+
+    # Sin indicar tamaño: la red usa el recomendado y la model card lo deja escrito.
+    rec = client.post("/api/v1/ml/training-runs", json={
+        "source": "catalog", "version": catalog[0]["version"], "kind": "multitask_gru"}, headers=ml)
+    assert rec.status_code == 201, rec.text
+    models = client.get("/api/v1/ml/models", headers=ml).json()
+    rec_model = next(m for m in models if m["version"] == rec.json()["model_version"])
+    arch_card = rec_model["card"]["architecture"]
+    assert (arch_card["tab"], arch_card["gru"], arch_card["fusion"], arch_card["recommended"]) == (12, 12, 16, True)
+    assert rec.json()["metrics"]["roc_auc"] > 0.7 and rec.json()["metrics"]["brier"] < 0.2
+
+    # Tamaño experimental: se entrena, se marca como no recomendado y la vista de capas muestra el tamaño REAL.
+    exp = client.post("/api/v1/ml/training-runs", json={
+        "source": "catalog", "version": catalog[1]["version"], "kind": "multitask_gru",
+        "hidden": 4, "fusion": 3}, headers=ml)
+    assert exp.status_code == 201, exp.text
+    exp_model = next(m for m in client.get("/api/v1/ml/models", headers=ml).json()
+                     if m["version"] == exp.json()["model_version"])
+    assert exp_model["card"]["architecture"]["recommended"] is False
+    assert any("experimental" in x for x in exp_model["card"]["limitations"])
+    logs = client.get("/api/v1/audit-logs?action=model.trained", headers=admin).json()["items"]
+    assert logs[0]["details"]["architecture"]["fusion"] == 3
+
+    assert client.post(f"/api/v1/ml/models/{exp_model['id']}/approve", json={}, headers=admin).status_code == 200
+    layers = {layer["id"]: layer for layer in client.get("/api/v1/ml/architecture", headers=ml).json()["layers"]}
+    assert (layers["projection"]["units"], layers["temporal"]["units"], layers["fusion"]["units"]) == ("4", "4", "3")
+    assert layers["fusion"]["display_nodes"] == 3  # nunca se dibujan más neuronas de las que existen
+    # La versión recomendada, inspeccionada como candidata, muestra 12/12/16.
+    cand = client.get(f"/api/v1/ml/architecture?model_id={rec_model['id']}", headers=ml).json()
+    assert [layer["units"] for layer in cand["layers"]][1:4] == ["12", "12", "16"]
+
+    # La red pequeña sigue prediciendo y su recorrido es coherente con su tamaño.
+    doc = auth(client, "ANDINO", "docente@andino.demo")
+    py, valeria = _valeria(client, doc)
+    assert client.post("/api/v1/ml/predictions/run", json={"offering_id": py["id"]}, headers=doc).status_code == 200
+    t = client.get(f"/api/v1/ml/enrollments/{valeria['enrollment_id']}/trace", headers=doc).json()
+    assert [len(layer["nodes"]) for layer in t["layers"]][1:4] == [4, 4, 3] and 0 <= t["probability"] <= 1
+
+    # Límites y coherencia: fuera de rango o neuronas para la logística se rechazan.
+    for body in ({"kind": "multitask_gru", "hidden": 1}, {"kind": "multitask_gru", "fusion": 65},
+                 {"kind": "logistic", "hidden": 8}):
+        r = client.post("/api/v1/ml/training-runs", json={"source": "catalog", **body}, headers=ml)
+        assert r.status_code == 422, (body, r.text)
+
+
+def test_calibracion_platt_converge():
+    """_platt minimiza la log-loss: con logits ya calibrados devuelve a≈1, b≈0 (antes divergía a ~17, ~17)."""
+    import numpy as np
+
+    from app.modules.ml.training import _platt
+    rng = np.random.default_rng(0)
+    for shift in (0.0, -1.0, -2.0, 2.0):
+        z = rng.normal(shift, 2, 5000)
+        y = (rng.random(5000) < 1 / (1 + np.exp(-z))).astype(float)
+        a, b = _platt(z, y)
+        assert abs(a - 1) < 0.15 and abs(b) < 0.15, (shift, a, b)
+        a3, b3 = _platt(3 * z, y)  # logits demasiado seguros: la calibración los encoge (a≈1/3)
+        assert abs(a3 - a / 3) < 0.03 and abs(b3 - b) < 0.05, (shift, a3, b3)
+
+
+def test_retropropagacion_de_la_gru_coincide_con_el_gradiente_numerico():
+    """Chequeo de gradiente de la red NumPy (incluye la compuerta r de la GRU) para varios tamaños."""
+    import numpy as np
+
+    from app.modules.ml import gru_train as G
+    for hidden, fusion in ((3, 5), (12, 16)):
+        rng = np.random.default_rng(hidden)
+        w = G._init(rng, hidden, fusion)
+        x, s = rng.random((5, 13)), rng.random((5, 6, 4))
+        y = (rng.random(5) < 0.5).astype(float)
+
+        def loss(params):
+            z = G._forward(params, x, s)["logits"]
+            return float(np.mean(np.logaddexp(0, z) - y * z))
+
+        grads = G._backward(w, G._forward(w, x, s), y, len(y))
+        for key in w:
+            for _ in range(6):
+                idx = tuple(int(rng.integers(0, d)) for d in w[key].shape)
+                old = w[key][idx]
+                w[key][idx] = old + 1e-5
+                up = loss(w)
+                w[key][idx] = old - 1e-5
+                down = loss(w)
+                w[key][idx] = old
+                numeric = (up - down) / 2e-5
+                assert abs(numeric - grads[key][idx]) <= 1e-6 + 1e-4 * abs(numeric), (key, idx)
+
+
+# --- D65: el riesgo de una matrícula se mide desde que la persona se matriculó ---------------------------------
+
+def _curso_empezado(client, level="basico", started_days_ago=60, ends_in_days=30):
+    """Curso publicado cuya oferta empezó hace `started_days_ago` días, con estudiante@andino.demo matriculada HOY."""
+    from datetime import UTC, datetime, timedelta
+
+    admin = auth(client, "ANDINO", "admin@andino.demo")
+    body = {"code": f"NEW-{level[:3]}", "title": "Curso con matrícula tardía", "level": level,
+            "units": [{"title": "Unidad 1", "activities": [{"title": "Lectura", "kind": "video"},
+                                                           {"title": "Práctica", "kind": "video"}]}]}
+    course = client.post("/api/v1/courses", json=body, headers=admin).json()
+    client.patch(f"/api/v1/courses/{course['id']}", json={"status": "published"}, headers=admin)
+    users = client.get("/api/v1/users?page_size=100", headers=admin).json()["items"]
+    docente = next(u for u in users if u["email"] == "docente2@andino.demo")
+    estudiante = next(u for u in users if u["email"] == "estudiante@andino.demo")
+    now = datetime.now(UTC)
+    offering = client.post("/api/v1/offerings", headers=admin, json={
+        "course_id": course["id"], "instructor_id": docente["id"], "period": "2026-II", "cohort": "Grupo T",
+        "starts_on": (now - timedelta(days=started_days_ago)).isoformat(),
+        "ends_on": (now + timedelta(days=ends_in_days)).isoformat()}).json()
+    r = client.post(f"/api/v1/offerings/{offering['id']}/enrollments", json={"student_ids": [estudiante["id"]]},
+                    headers=admin)
+    assert r.json() == {"created": 1, "skipped": 0}
+    return admin, offering, estudiante
+
+
+def _enrollment(db, offering_id, student_id):
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.modules.academic.models import Enrollment
+    return db.scalar(select(Enrollment).where(Enrollment.offering_id == uuid.UUID(offering_id),
+                                              Enrollment.student_id == uuid.UUID(student_id)))
+
+
+def test_matricula_de_hoy_en_curso_empezado_no_sale_en_riesgo_alto(client):
+    """Curso iniciado hace 60 días, matrícula de hoy sin eventos: riesgo como el de un día 1, no ~80 % (D65)."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.core.database import SessionLocal
+    from app.modules.ml import service
+    from app.modules.ml.models import ModelVersion
+
+    _admin, offering, estudiante = _curso_empezado(client)
+    _approve(client)
+    ml = auth(client, "ANDINO", "ml@andino.demo")
+    assert client.post("/api/v1/ml/predictions/run", json={}, headers=ml).status_code == 200
+    doc2 = auth(client, "ANDINO", "docente2@andino.demo")
+    risk = client.get(f"/api/v1/ml/offerings/{offering['id']}/risk", headers=doc2).json()
+    row = next(r for r in risk if r["student_id"] == estudiante["id"])
+    # Medido el 03/12/2026 con v1.0.0, nivel básico: 13,9 % (antes de D65, 78,2 %). Ver docs/diseno/riesgo-matricula-nueva.md.
+    assert row["score"] < 0.30 and row["risk_level"] != "alto", row
+
+    with SessionLocal() as db:
+        enrollment = _enrollment(db, offering["id"], estudiante["id"])
+        model = service.load_model(db.scalar(select(ModelVersion).where(ModelVersion.version == "1.0.0")))
+        now = service.datetime.now(service.UTC)
+        tab, seq = service.features_for(db, enrollment, now)
+        assert tab[9] < 0.01 and tab[3] < 0.01  # sin días de inactividad ni atraso acumulados antes de llegar
+        # Antes de D65 (medido desde el inicio del curso) la misma persona salía en riesgo alto.
+        enrollment.enrolled_at = enrollment.offering.starts_on - timedelta(days=3)
+        old_tab, old_seq = service.features_for(db, enrollment, now)
+        assert old_tab[9] == 1.0 and float(model.predict(old_tab, old_seq)[0]) > 0.6
+        db.rollback()
+
+
+def test_evaluacion_vencida_antes_de_la_matricula_no_cuenta(client):
+    from datetime import timedelta
+
+    from app.core.database import SessionLocal
+    from app.modules.academic.models import Assessment
+    from app.modules.ml import service
+
+    _admin, offering, estudiante = _curso_empezado(client)
+    with SessionLocal() as db:
+        enrollment = _enrollment(db, offering["id"], estudiante["id"])
+        now = service.datetime.now(service.UTC)
+        enrollment.enrolled_at = now - timedelta(days=10)
+        db.add(Assessment(organization_id=enrollment.organization_id, offering_id=enrollment.offering_id,
+                          title="Práctica 1", kind="practica", due_at=now - timedelta(days=30)))
+        db.flush()
+        tab, _ = service.features_for(db, enrollment, now)
+        assert tab[7] == 0.0  # «Evaluaciones sin entregar»: venció antes de que llegara
+        # La misma evaluación sí cuenta para quien ya estaba matriculado cuando venció.
+        enrollment.enrolled_at = now - timedelta(days=45)
+        tab, _ = service.features_for(db, enrollment, now)
+        assert tab[7] == 1.0
+        db.rollback()
+
+
+def test_matriculas_previas_al_inicio_mantienen_sus_variables(client, monkeypatch):
+    """Caso DEMO (matrícula antes del inicio): `compute` recibe exactamente lo mismo que antes de D65."""
+    from sqlalchemy import func, select
+
+    from app.core.database import SessionLocal
+    from app.modules.academic.models import Assessment, Enrollment
+    from app.modules.ml import service
+
+    seen = []
+    real = service.compute
+    monkeypatch.setattr(service, "compute", lambda ctx, ev, asm, t: seen.append((ctx, asm)) or real(ctx, ev, asm, t))
+    with SessionLocal() as db:
+        enrollments = list(db.scalars(select(Enrollment)))
+        assert enrollments and all(e.enrolled_at <= e.offering.starts_on for e in enrollments)
+        now = service.datetime.now(service.UTC)
+        for e in enrollments:
+            seen.clear()
+            service.features_for(db, e, now)
+            ctx, assessments = seen[0]
+            total = db.scalar(select(func.count()).select_from(Assessment).where(Assessment.offering_id == e.offering_id))
+            assert ctx.starts_on == e.offering.starts_on and len(assessments) == total

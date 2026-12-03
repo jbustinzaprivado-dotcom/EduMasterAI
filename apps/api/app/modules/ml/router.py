@@ -16,7 +16,7 @@ from app.core.errors import AppError, forbidden, not_found
 from app.modules.academic.models import CourseOffering, Enrollment
 from app.modules.academic.service import can_manage_offering, can_view_roster, get_offering
 from app.modules.audit.service import record
-from app.modules.ml import service, templates as tmpl, trace, training
+from app.modules.ml import gru_train, service, templates as tmpl, trace, training
 from app.modules.ml.features import (
     FEATURE_SCHEMA_VERSION,
     FEATURE_SHORT_LABELS,
@@ -92,13 +92,13 @@ def _layers(spec_dims: dict | None) -> list[Layer]:
               detail=["active_days_14d", "sessions_14d", "completion_ratio", "pace_gap", "assessment_mean",
                       "assessment_trend", "late_submissions_30d", "missed_assessments", "content_engagement",
                       "days_since_last_activity", "nivel del curso (3)"]),
-        Layer(id="projection", name="Rama tabular", role="projection", display_nodes=6, units=str(tab),
+        Layer(id="projection", name="Rama tabular", role="projection", display_nodes=min(6, tab), units=str(tab),
               operation="Dense + ReLU sobre variables normalizadas", dimension=f"[lote, {tab}]",
               detail=["Perfil académico y métricas agregadas"]),
-        Layer(id="temporal", name="Bloque temporal", role="temporal", display_nodes=6, units=str(gru),
+        Layer(id="temporal", name="Bloque temporal", role="temporal", display_nodes=min(6, gru), units=str(gru),
               operation="GRU sobre 6 semanas (días activos, sesiones, actividades, horas)", dimension=f"[lote, {gru}]",
               detail=["Captura la evolución del comportamiento", "Rama temporal de §9.1"]),
-        Layer(id="fusion", name="Fusión compartida", role="fusion", display_nodes=5, units=str(fusion),
+        Layer(id="fusion", name="Fusión compartida", role="fusion", display_nodes=min(5, fusion), units=str(fusion),
               operation="Concatenación + Dense + LayerNorm + Dropout 0.2", dimension=f"[lote, {fusion}]",
               detail=["Combina patrones estáticos y temporales"]),
         Layer(id="heads", name="Cabezas de salida", role="output", display_nodes=4, units="1 activa · 3 planificadas",
@@ -120,8 +120,15 @@ def _logistic_layers() -> list[Layer]:
     ]
 
 
-def _layers_for(kind: str) -> list[Layer]:
-    return _layers({"tab": 24, "gru": 24, "fusion": 32}) if kind == "multitask_gru" else _logistic_layers()
+def _model_dims(version: ModelVersion) -> dict:
+    """Tamaño REAL de cada capa, leído de los pesos (las versiones entrenadas desde la web pueden variar)."""
+    w = service.load_model(version).w
+    return {"tab": int(w["tab.weight"].shape[0]), "gru": int(w["gru.weight_hh"].shape[1]),
+            "fusion": int(w["fusion.weight"].shape[0])}
+
+
+def _layers_for(version: ModelVersion) -> list[Layer]:
+    return _layers(_model_dims(version)) if version.kind == "multitask_gru" else _logistic_layers()
 
 
 def _visual_summary(layers: list[Layer], kind: str = "multitask_gru") -> dict:
@@ -175,7 +182,7 @@ def architecture(db: DB, model_id: uuid.UUID | None = None,
     chosen = v.card["selection"]["chosen"]
     test = v.card["results"][chosen]["test"]
     run = service.LAST_RUN.get(principal.organization_id) if is_active else None
-    layers = _layers_for(v.kind)
+    layers = _layers_for(v)
     dataset_card = v.card.get("dataset", {})
     is_demo = (bool(dataset_card.get("demo")) or v.card.get("source") == "catalog"
                or "demo" in str(dataset_card.get("name", "")).lower())
@@ -454,6 +461,17 @@ class TrainingRunIn(BaseModel):
     version: str | None = Field(default=None, max_length=64)  # catálogo
     imported_id: uuid.UUID | None = None  # importación verificada
     note: str | None = Field(default=None, max_length=500)
+    # Solo para la red: neuronas por rama (tabular y GRU) y de la fusión. Vacío = tamaño recomendado (D64).
+    hidden: int | None = Field(default=None, ge=gru_train.MIN_UNITS, le=gru_train.MAX_UNITS)
+    fusion: int | None = Field(default=None, ge=gru_train.MIN_UNITS, le=gru_train.MAX_UNITS)
+
+
+class TrainingOptionsOut(BaseModel):
+    hidden: int
+    fusion: int
+    min_units: int
+    max_units: int
+    reason: str
 
 
 class TrainingRunOut(BaseModel):
@@ -472,6 +490,14 @@ class TrainingRunOut(BaseModel):
 def dataset_catalog(db: DB, principal: Principal = require("ml.read")) -> list[DatasetCatalogOut]:
     """Seis datasets DEMO versionados (v1…v6). Cada versión tiene semilla, ficha y SHA-256 propios."""
     return [DatasetCatalogOut(**item) for item in training.catalog()]
+
+
+@router.get("/training-options", response_model=TrainingOptionsOut)
+def training_options(principal: Principal = require("ml.read")) -> TrainingOptionsOut:
+    """Tamaño recomendado de la red y límites permitidos para experimentar desde la web (D64)."""
+    return TrainingOptionsOut(hidden=gru_train.DEFAULT_HIDDEN, fusion=gru_train.DEFAULT_FUSION,
+                              min_units=gru_train.MIN_UNITS, max_units=gru_train.MAX_UNITS,
+                              reason=gru_train.DEFAULT_REASON)
 
 
 @router.post("/training-runs", response_model=TrainingRunOut, status_code=201)
@@ -503,7 +529,7 @@ def create_training_run(body: TrainingRunIn, db: DB, principal: CurrentPrincipal
         version = item.version if _NAME_RE.fullmatch(item.version) else f"import-{item.id.hex[:8]}"
         arrays = training.arrays_for_rows(item.rows_json)
         dataset = item.sheet
-    spec, card, test = training.train(arrays, version, body.source, dataset, body.kind)
+    spec, card, test = training.train(arrays, version, body.source, dataset, body.kind, body.hidden, body.fusion)
     final_version = version
     suffix = 2
     while db.scalar(select(ModelVersion).where(ModelVersion.name == "riesgo-abandono",
@@ -528,6 +554,7 @@ def create_training_run(body: TrainingRunIn, db: DB, principal: CurrentPrincipal
     record(db, action="model.trained", resource="model", resource_id=model.id,
            actor_id=principal.user.id, organization_id=principal.organization_id,
            details={"version": final_version, "dataset": version, "source": body.source, "kind": body.kind,
+                    "architecture": card.get("architecture"),
                     "roc_auc": test["roc_auc"], "note": "Candidato: requiere aprobación humana (§9.6)."})
     db.commit()
     return TrainingRunOut(id=run.id, model_id=model.id, dataset_version=version, source=body.source, status=run.status,
